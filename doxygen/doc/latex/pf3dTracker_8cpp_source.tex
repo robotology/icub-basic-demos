@@ -1,0 +1,1909 @@
+\doxysection{pf3d\+Tracker.\+cpp}
+\label{pf3dTracker_8cpp_source}\index{/home/runner/work/icub-\/basic-\/demos/icub-\/basic-\/demos/gh-\/pages/pf3dTracker/src/pf3dTracker.cpp@{/home/runner/work/icub-\/basic-\/demos/icub-\/basic-\/demos/gh-\/pages/pf3dTracker/src/pf3dTracker.cpp}}
+
+\begin{DoxyCode}{0}
+\DoxyCodeLine{00001\ }
+\DoxyCodeLine{00013\ }
+\DoxyCodeLine{00014\ \textcolor{comment}{//\ NOTES:}}
+\DoxyCodeLine{00015\ \textcolor{comment}{//\ distances\ are\ trated\ as\ in\ millimeters\ inside\ the\ program,\ but\ they\ are\ converted\ to\ meters\ when\ communicating\ to\ the\ outside.}}
+\DoxyCodeLine{00016\ \textcolor{comment}{//\ likelihood\ is\ normalized\ only\ when\ communicated\ to\ the\ outside.}}
+\DoxyCodeLine{00017\ }
+\DoxyCodeLine{00018\ \textcolor{comment}{//\ TODO}}
+\DoxyCodeLine{00019\ \textcolor{comment}{//}}
+\DoxyCodeLine{00020\ \textcolor{comment}{//\ \ 0.\ make\ things\ compile\ and\ build.}}
+\DoxyCodeLine{00021\ \textcolor{comment}{//}}
+\DoxyCodeLine{00022\ \textcolor{comment}{//\ \ 1.\ test\ that\ the\ function\ that\ computes\ the\ histogram\ from\ the\ RGB\ image\ works.}}
+\DoxyCodeLine{00023\ \textcolor{comment}{//}}
+\DoxyCodeLine{00024\ \textcolor{comment}{//\ \ 1.\ check\ that\ things\ behave\ properly}}
+\DoxyCodeLine{00025\ \textcolor{comment}{//}}
+\DoxyCodeLine{00026\ \textcolor{comment}{//\ \ 2.\ make\ sure\ randomization\ is\ really\ random.}}
+\DoxyCodeLine{00027\ \textcolor{comment}{//}}
+\DoxyCodeLine{00028\ \textcolor{comment}{//\ \ 3.\ remove\ stuff\ that\ is\ not\ used}}
+\DoxyCodeLine{00029\ \textcolor{comment}{//}}
+\DoxyCodeLine{00030\ \textcolor{comment}{//\ \ 4.\ make\ the\ code\ check\ the\ return\ values\ (ROBUSTNESS/DEBUGGABILITY).}}
+\DoxyCodeLine{00031\ \textcolor{comment}{//}}
+\DoxyCodeLine{00032\ \textcolor{comment}{//\ \ 5.\ try\ to\ optimize\ the\ code,\ make\ it\ faster.}}
+\DoxyCodeLine{00033\ \textcolor{comment}{//}}
+\DoxyCodeLine{00034\ }
+\DoxyCodeLine{00035\ \textcolor{comment}{//\ \ X.\ fix\ the\ memory\ leak.\ DONE}}
+\DoxyCodeLine{00036\ }
+\DoxyCodeLine{00037\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ il\ RESAMPLING\ HA\ DEI\ PROBLEMI???:\ tipicamente\ la\ matrice\ delle\ particelle\ e'\ piena\ di\ n-\/a-\/n\ dopo\ il\ resampling,\ se\ uso\ poche\ particelle\ (non\ ho\ provato\ con\ molte\ a\ vedere\ come\ e'\ l'output).}}
+\DoxyCodeLine{00038\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ con\ 5000\ particelle\ sembra\ che\ funzioni\ tutto...}}
+\DoxyCodeLine{00039\ }
+\DoxyCodeLine{00040\ \textcolor{comment}{//things\ to\ be\ done:}}
+\DoxyCodeLine{00041\ }
+\DoxyCodeLine{00042\ \textcolor{comment}{//1.\ when\ the\ ball\ is\ moving\ towards\ the\ camera,\ the\ tracker\ lags\ behind\ it...\ is\ this\ because\ particles\ that\ are\ nearer\ than\ the\ true\ value\ to\ the\ camera\ have\ zero\ likelihood\ while\ the\ ones\ that\ are\ farther\ have\ higher\ likelihood\ values?\ how\ could\ i\ test\ this?\ plotting\ the\ positions\ of\ the\ particles?\ how\ could\ i\ solve\ this?}}
+\DoxyCodeLine{00043\ }
+\DoxyCodeLine{00044\ \textcolor{comment}{//2.\ check\ the\ resampling\ function:\ sometimes\ when\ the\ image\ goes\ blank\ the\ tracker\ programs\ quits\ suddenly.\ it's\ probably\ that\ function\ trying\ to\ write\ a\ particle\ value\ in\ an\ area\ where\ it\ should\ not\ (array\ overflow).}}
+\DoxyCodeLine{00045\ }
+\DoxyCodeLine{00046\ \textcolor{comment}{//\ measure\ which\ parts\ of\ the\ tracking\ loop\ are\ using\ up\ processing\ time.}}
+\DoxyCodeLine{00047\ }
+\DoxyCodeLine{00048\ \textcolor{comment}{//WISHLIST:}}
+\DoxyCodeLine{00049\ \textcolor{comment}{//turn\ all\ static\ arrays\ into\ pointers\ to\ pointers,\ so\ that\ their\ size\ can\ be\ chosen\ at\ run\ time\ (through\ the\ configuration\ file)}}
+\DoxyCodeLine{00050\ \textcolor{comment}{//remove\ unnecessary\ included\ headers\ and\ namespaces.}}
+\DoxyCodeLine{00051\ \textcolor{comment}{//comment\ the\ whole\ project\ in\ doxygen\ style.}}
+\DoxyCodeLine{00052\ \textcolor{comment}{//create\ a\ pair\ of\ support\ files\ (.hpp\ and\ .cpp)\ specifically\ for\ this\ project.}}
+\DoxyCodeLine{00053\ \textcolor{comment}{//create\ a\ variable\ to\ contain\ the\ parameters\ for\ the\ motion\ model}}
+\DoxyCodeLine{00054\ \textcolor{comment}{//the\ size\ of\ the\ image\ is\ not\ a\ parameter.}}
+\DoxyCodeLine{00055\ \textcolor{comment}{//there\ are\ some\ functions\ which\ have\ among\ their\ parameters\ "{}inside\_outside\_..."{}.\ this\ should\ be\ fixed,\ as\ this\ value\ is\ now\ defined\ at\ compile\ time.}}
+\DoxyCodeLine{00056\ }
+\DoxyCodeLine{00057\ \textcolor{comment}{//DONE:}}
+\DoxyCodeLine{00058\ \textcolor{comment}{//fixed:\ memory\ leak.\ when\ is\ the\ memory\ allocated\ by\ OpenCV\ freed?\ never?\ take\ a\ look\ at\ the\ small\ functions\ I\ call\ repeatedly:\ they\ might\ be\ the\ cause\ for\ the\ memory\ leak.\ use:\ cvReleaseImage.}}
+\DoxyCodeLine{00059\ \textcolor{comment}{//the\ images\ are\ visualized\ through\ opencv:\ change\ this\ to\ the\ output\ video\ port.}}
+\DoxyCodeLine{00060\ \textcolor{comment}{//the\ output\ data\ port\ is\ not\ used\ so\ far:\ it\ should\ stream\ the\ numeric\ values\ of\ the\ estimates.}}
+\DoxyCodeLine{00061\ \textcolor{comment}{//fixed\ the\ seg-\/fault\ problem.\ s-\/f\ happen\ when\ stdDev\ is\ high\ (or\ at\ the\ beginning\ of\ a\ tracking)...\ seems\ like\ a\ problem\ in\ the\ resampling\ algorithm.}}
+\DoxyCodeLine{00062\ \textcolor{comment}{//fixed.\ it\ was\ a\ prolem\ in\ the\ randomization\ that\ was\ not\ really\ random.\ 1.\ check\ the\ resampling\ algorithm:\ when\ the\ acceleration\ error\ is\ low,\ the\ tracker\ starts\ with\ particles\ in\ 0,0,0\ and\ stays\ there.}}
+\DoxyCodeLine{00063\ \textcolor{comment}{//maybe\ this\ is\ due\ to\ the\ fact\ that\ the\ first\ images\ the\ tracker\ receives\ are\ meaningless,\ the\ likelihood\ is\ quite\ low,\ so\ the\ particles\ are\ spread\ a\ lot\ and\ one\ happens\ to\ be\ near\ the\ origin.\ all\ the\ particles\ are\ concentrated\ there\ and\ if\ you\ don't\ have\ a\ high\ acceleration\ noise\ you\ get\ stuck\ there.}}
+\DoxyCodeLine{00064\ \textcolor{comment}{//done.\ write\ particles\ status/likelihood\ on\ the\ particleOutputPort,\ for\ visualization\ purposes.}}
+\DoxyCodeLine{00065\ \textcolor{comment}{//\ \ \ write\ a\ client\ that\ reads\ this\ data\ and\ plots\ particles.}}
+\DoxyCodeLine{00066\ }
+\DoxyCodeLine{00067\ \textcolor{preprocessor}{\#include\ <cmath>}}
+\DoxyCodeLine{00068\ \textcolor{preprocessor}{\#include\ <ctime>}}
+\DoxyCodeLine{00069\ \textcolor{preprocessor}{\#include\ <fstream>}}
+\DoxyCodeLine{00070\ \textcolor{preprocessor}{\#include\ <iomanip>}}
+\DoxyCodeLine{00071\ \textcolor{preprocessor}{\#include\ <iostream>}}
+\DoxyCodeLine{00072\ \textcolor{preprocessor}{\#include\ <sstream>}}
+\DoxyCodeLine{00073\ \textcolor{preprocessor}{\#include\ <utility>}}
+\DoxyCodeLine{00074\ }
+\DoxyCodeLine{00075\ \textcolor{preprocessor}{\#include\ <opencv2/imgcodecs.hpp>}}
+\DoxyCodeLine{00076\ }
+\DoxyCodeLine{00077\ \textcolor{preprocessor}{\#include\ <yarp/os/Log.h>}}
+\DoxyCodeLine{00078\ \textcolor{preprocessor}{\#include\ <yarp/os/LogStream.h>}}
+\DoxyCodeLine{00079\ \textcolor{preprocessor}{\#include\ <yarp/os/ResourceFinder.h>}}
+\DoxyCodeLine{00080\ \textcolor{preprocessor}{\#include\ <yarp/cv/Cv.h>}}
+\DoxyCodeLine{00081\ }
+\DoxyCodeLine{00082\ \textcolor{preprocessor}{\#include\ <iCub/pf3dTracker.hpp>}}
+\DoxyCodeLine{00083\ }
+\DoxyCodeLine{00084\ \textcolor{keyword}{using\ namespace\ }std;}
+\DoxyCodeLine{00085\ \textcolor{keyword}{using\ namespace\ }yarp::os;}
+\DoxyCodeLine{00086\ \textcolor{keyword}{using\ namespace\ }yarp::sig;}
+\DoxyCodeLine{00087\ \textcolor{keyword}{using\ namespace\ }yarp::cv;}
+\DoxyCodeLine{00088\ }
+\DoxyCodeLine{00089\ \textcolor{keywordtype}{void}\ printMat(cv::Mat\&\ A);}
+\DoxyCodeLine{00090\ }
+\DoxyCodeLine{00091\ \textcolor{comment}{//constructor}}
+\DoxyCodeLine{00092\ PF3DTracker::PF3DTracker()}
+\DoxyCodeLine{00093\ \{}
+\DoxyCodeLine{00094\ \}}
+\DoxyCodeLine{00095\ }
+\DoxyCodeLine{00096\ \textcolor{comment}{//destructor}}
+\DoxyCodeLine{00097\ PF3DTracker::\string~PF3DTracker()}
+\DoxyCodeLine{00098\ \{}
+\DoxyCodeLine{00099\ \}}
+\DoxyCodeLine{00100\ }
+\DoxyCodeLine{00101\ \textcolor{comment}{//member\ function\ that\ set\ the\ object\ up.}}
+\DoxyCodeLine{00102\ \textcolor{keywordtype}{bool}\ PF3DTracker::configure(ResourceFinder\ \&rf)}
+\DoxyCodeLine{00103\ \{}
+\DoxyCodeLine{00104\ \ \ \ \ \_doneInitializing=\textcolor{keyword}{false};}
+\DoxyCodeLine{00105\ }
+\DoxyCodeLine{00106\ \ \ \ \ \textcolor{keywordtype}{bool}\ failure;}
+\DoxyCodeLine{00107\ \ \ \ \ \textcolor{keywordtype}{bool}\ quit;}
+\DoxyCodeLine{00108\ \ \ \ \ \textcolor{keywordtype}{string}\ trackedObjectColorTemplate;}
+\DoxyCodeLine{00109\ \ \ \ \ \textcolor{keywordtype}{string}\ dataFileName;}
+\DoxyCodeLine{00110\ \ \ \ \ \textcolor{keywordtype}{string}\ trackedObjectShapeTemplate;}
+\DoxyCodeLine{00111\ \ \ \ \ \textcolor{keywordtype}{string}\ motionModelMatrix;}
+\DoxyCodeLine{00112\ \ \ \ \ \textcolor{keywordtype}{string}\ temp;}
+\DoxyCodeLine{00113\ \ \ \ \ \textcolor{keywordtype}{int}\ row,\ column;}
+\DoxyCodeLine{00114\ \ \ \ \ \textcolor{keywordtype}{double}\ widthRatio,\ heightRatio;}
+\DoxyCodeLine{00115\ }
+\DoxyCodeLine{00116\ \ \ \ \ quit=\textcolor{keyword}{false};}
+\DoxyCodeLine{00117\ \ \ \ \ \_saveImagesWithOpencv=\textcolor{keyword}{false};}
+\DoxyCodeLine{00118\ }
+\DoxyCodeLine{00119\ \ \ \ \ \_lut\ =\ \textcolor{keyword}{new}\ Lut[256*256*256];}
+\DoxyCodeLine{00120\ \ \ \ \ \textcolor{comment}{//create\ the\ look\ up\ table\ lut}}
+\DoxyCodeLine{00121\ \ \ \ \ \textcolor{comment}{//this\ shouldn't\ be\ done\ every\ time}}
+\DoxyCodeLine{00122\ \ \ \ \ \textcolor{comment}{//TOBEDONE:\ write\ the\ lut\ on\ a\ file\ and\ read\ it\ back.}}
+\DoxyCodeLine{00123\ \ \ \ \ fillLut(\_lut);}
+\DoxyCodeLine{00124\ }
+\DoxyCodeLine{00125\ \ \ \ \ srand((\textcolor{keywordtype}{unsigned}\ \textcolor{keywordtype}{int})time(0));\ \textcolor{comment}{//make\ sure\ random\ numbers\ are\ really\ random.}}
+\DoxyCodeLine{00126\ \ \ \ \ rngState\ =\ cv::RNG(rand());}
+\DoxyCodeLine{00127\ }
+\DoxyCodeLine{00128\ \ \ \ \ \textcolor{comment}{//allocate\ some\ memory\ and\ initialize\ some\ data\ structures\ for\ colour\ histograms.}}
+\DoxyCodeLine{00129\ \ \ \ \ \textcolor{keywordtype}{int}\ dimensions;}
+\DoxyCodeLine{00130\ \ \ \ \ dimensions=3;}
+\DoxyCodeLine{00131\ \ \ \ \ \textcolor{keywordtype}{int}\ sizes[3]=\{YBins,UBins,VBins\};}
+\DoxyCodeLine{00132\ \ \ \ \ \_modelHistogramMat.create(dimensions,\ sizes,\ CV\_32FC1);}
+\DoxyCodeLine{00133\ \ \ \ \ \textcolor{keywordflow}{if}(\_modelHistogramMat.empty())}
+\DoxyCodeLine{00134\ \ \ \ \ \{}
+\DoxyCodeLine{00135\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PF3DTracker::open\ -\/\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ \_modelHistogramMat."{}});}
+\DoxyCodeLine{00136\ \ \ \ \ \ \ \ \ quit\ =\textcolor{keyword}{true};}
+\DoxyCodeLine{00137\ \ \ \ \ \}}
+\DoxyCodeLine{00138\ \ \ \ \ \_innerHistogramMat.create(dimensions,\ sizes,\ CV\_32FC1);}
+\DoxyCodeLine{00139\ \ \ \ \ \textcolor{keywordflow}{if}(\_innerHistogramMat.empty())}
+\DoxyCodeLine{00140\ \ \ \ \ \{}
+\DoxyCodeLine{00141\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PF3DTracker::open\ -\/\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ \_innerHistogramMat."{}});}
+\DoxyCodeLine{00142\ \ \ \ \ \ \ \ \ quit\ =\textcolor{keyword}{true};}
+\DoxyCodeLine{00143\ \ \ \ \ \}}
+\DoxyCodeLine{00144\ \ \ \ \ \_outerHistogramMat.create(dimensions,\ sizes,\ CV\_32FC1);}
+\DoxyCodeLine{00145\ \ \ \ \ \textcolor{keywordflow}{if}(\_outerHistogramMat.empty())}
+\DoxyCodeLine{00146\ \ \ \ \ \{}
+\DoxyCodeLine{00147\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PF3DTracker::open\ -\/\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ \_outerHistogramMat."{}});}
+\DoxyCodeLine{00148\ \ \ \ \ \ \ \ \ quit\ =\textcolor{keyword}{true};}
+\DoxyCodeLine{00149\ \ \ \ \ \}}
+\DoxyCodeLine{00150\ }
+\DoxyCodeLine{00151\ \ \ \ \ \_model3dPointsMat.create(3,\ 2*nPixels,\ CV\_32FC1);}
+\DoxyCodeLine{00152\ \ \ \ \ \textcolor{keywordflow}{if}(\_model3dPointsMat.empty())}
+\DoxyCodeLine{00153\ \ \ \ \ \{}
+\DoxyCodeLine{00154\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PF3DTracker::open\ -\/\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ \_model3dPointsMat."{}});}
+\DoxyCodeLine{00155\ \ \ \ \ \ \ \ \ quit\ =\textcolor{keyword}{true};}
+\DoxyCodeLine{00156\ \ \ \ \ \}}
+\DoxyCodeLine{00157\ \ \ \ \ \_points2Mat.create(3,\ 2*nPixels,\ CV\_32FC1);}
+\DoxyCodeLine{00158\ \ \ \ \ \textcolor{keywordflow}{if}(\_points2Mat.empty())}
+\DoxyCodeLine{00159\ \ \ \ \ \{}
+\DoxyCodeLine{00160\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PF3DTracker::open\ -\/\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ \_points2Mat."{}});}
+\DoxyCodeLine{00161\ \ \ \ \ \ \ \ \ quit\ =\textcolor{keyword}{true};}
+\DoxyCodeLine{00162\ \ \ \ \ \}}
+\DoxyCodeLine{00163\ \ \ \ \ \_tempMat.create(3,\ 2*nPixels,\ CV\_32FC1);}
+\DoxyCodeLine{00164\ \ \ \ \ \textcolor{keywordflow}{if}(\_tempMat.empty())}
+\DoxyCodeLine{00165\ \ \ \ \ \{}
+\DoxyCodeLine{00166\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PF3DTracker::open\ -\/\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ \_tempMat."{}});}
+\DoxyCodeLine{00167\ \ \ \ \ \ \ \ \ quit\ =\textcolor{keyword}{true};}
+\DoxyCodeLine{00168\ \ \ \ \ \}}
+\DoxyCodeLine{00169\ }
+\DoxyCodeLine{00170\ \ \ \ \ \textcolor{comment}{//***********************************}}
+\DoxyCodeLine{00171\ \ \ \ \ \textcolor{comment}{//Read\ options\ from\ the\ command\ line.}}
+\DoxyCodeLine{00172\ \ \ \ \ \textcolor{comment}{//***********************************}}
+\DoxyCodeLine{00173\ \ \ \ \ \textcolor{keywordtype}{string}\ initializationFile\ =\ rf.check(\textcolor{stringliteral}{"{}from"{}},Value(\textcolor{stringliteral}{"{}pf3dTracker.ini"{}}),\textcolor{stringliteral}{"{}Initialization\ file\ (string)"{}}).asString();}
+\DoxyCodeLine{00174\ \ \ \ \ \textcolor{keywordtype}{string}\ context\ =\ rf.check(\textcolor{stringliteral}{"{}context"{}},Value(\textcolor{stringliteral}{"{}pf3dTracker"{}}),\textcolor{stringliteral}{"{}Context\ (string)"{}}).asString();}
+\DoxyCodeLine{00175\ }
+\DoxyCodeLine{00176\ \ \ \ \ \textcolor{comment}{/*}}
+\DoxyCodeLine{00177\ \textcolor{comment}{\ \ \ \ //create\ and\ initialize\ the\ resource\ finder}}
+\DoxyCodeLine{00178\ \textcolor{comment}{\ \ \ \ ResourceFinder\ rf;}}
+\DoxyCodeLine{00179\ \textcolor{comment}{\ \ \ \ rf.setDefaultContext(context);}}
+\DoxyCodeLine{00180\ \textcolor{comment}{\ \ \ \ rf.setDefaultConfigFile(initializationFile);}}
+\DoxyCodeLine{00181\ \textcolor{comment}{\ \ \ \ rf.configure(0,\ NULL);}}
+\DoxyCodeLine{00182\ \textcolor{comment}{\ \ \ \ */}}
+\DoxyCodeLine{00183\ }
+\DoxyCodeLine{00184\ \ \ \ \ \textcolor{comment}{//\ pass\ configuration\ over\ to\ bottle}}
+\DoxyCodeLine{00185\ \ \ \ \ Bottle\ botConfig(rf.toString());}
+\DoxyCodeLine{00186\ \ \ \ \ \textcolor{comment}{//botConfig.setMonitor(config.getMonitor());\ //is\ this\ needed?}}
+\DoxyCodeLine{00187\ }
+\DoxyCodeLine{00188\ }
+\DoxyCodeLine{00189\ \ \ \ \ \_inputVideoPortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}inputVideoPort"{}},}
+\DoxyCodeLine{00190\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/pf3dTracker/video:i"{}}),}
+\DoxyCodeLine{00191\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Input\ video\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00192\ \ \ \ \ \_inputVideoPort.open(\_inputVideoPortName);}
+\DoxyCodeLine{00193\ }
+\DoxyCodeLine{00194\ \ \ \ \ \_outputVideoPortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}outputVideoPort"{}},}
+\DoxyCodeLine{00195\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/pf3dTracker/video:o"{}}),}
+\DoxyCodeLine{00196\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Output\ video\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00197\ \ \ \ \ \_outputVideoPort.open(\_outputVideoPortName);}
+\DoxyCodeLine{00198\ }
+\DoxyCodeLine{00199\ \ \ \ \ \_outputDataPortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}outputDataPort"{}},}
+\DoxyCodeLine{00200\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/pf3dTracker/data:o"{}}),}
+\DoxyCodeLine{00201\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Output\ data\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00202\ \ \ \ \ \_outputDataPort.open(\_outputDataPortName);}
+\DoxyCodeLine{00203\ }
+\DoxyCodeLine{00204\ \ \ \ \ \_inputParticlePortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}inputParticlePort"{}},}
+\DoxyCodeLine{00205\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/pf3dTracker/particles:i"{}}),}
+\DoxyCodeLine{00206\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Input\ particle\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00207\ \ \ \ \ \_inputParticlePort.open(\_inputParticlePortName);}
+\DoxyCodeLine{00208\ }
+\DoxyCodeLine{00209\ \ \ \ \ \_outputParticlePortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}outputParticlePort"{}},}
+\DoxyCodeLine{00210\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/pf3dTracker/particles:o"{}}),}
+\DoxyCodeLine{00211\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Output\ particle\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00212\ \ \ \ \ \_outputParticlePort.open(\_outputParticlePortName);}
+\DoxyCodeLine{00213\ }
+\DoxyCodeLine{00214\ \ \ \ \ \_outputAttentionPortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}outputAttentionPort"{}},}
+\DoxyCodeLine{00215\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/pf3dTracker/attention:o"{}}),}
+\DoxyCodeLine{00216\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Output\ attention\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00217\ \ \ \ \ \_outputAttentionPort.open(\_outputAttentionPortName);}
+\DoxyCodeLine{00218\ }
+\DoxyCodeLine{00219\ \ \ \ \ \_likelihoodThreshold\ =\ (float)botConfig.check(\textcolor{stringliteral}{"{}likelihoodThreshold"{}},}
+\DoxyCodeLine{00220\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(1.0),}
+\DoxyCodeLine{00221\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Likelihood\ threshold\ value\ (double)"{}}).asFloat64();}
+\DoxyCodeLine{00222\ }
+\DoxyCodeLine{00223\ \ \ \ \ \_attentionOutputMax\ =\ botConfig.check(\textcolor{stringliteral}{"{}attentionOutputMax"{}},}
+\DoxyCodeLine{00224\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(257),}
+\DoxyCodeLine{00225\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}attentionOutputMax\ (double)"{}}).asFloat64();}
+\DoxyCodeLine{00226\ \ \ \ \ \_attentionOutputDecrease\ =\ botConfig.check(\textcolor{stringliteral}{"{}attentionOutputDecrease"{}},}
+\DoxyCodeLine{00227\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(0.99),}
+\DoxyCodeLine{00228\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}attentionOutputDecrease\ (double)"{}}).asFloat64();}
+\DoxyCodeLine{00229\ }
+\DoxyCodeLine{00230\ \ \ \ \ \textcolor{keywordflow}{if}\ (botConfig.check(\textcolor{stringliteral}{"{}outputUVDataPort"{}}))}
+\DoxyCodeLine{00231\ \ \ \ \ \{}
+\DoxyCodeLine{00232\ \ \ \ \ \ \ \ \ supplyUVdata\ =\ \textcolor{keyword}{true};}
+\DoxyCodeLine{00233\ \ \ \ \ \ \ \ \ \_outputUVDataPortName\ =\ botConfig.check(\textcolor{stringliteral}{"{}outputUVDataPort"{}},}
+\DoxyCodeLine{00234\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}/PF3DTracker/dataUVOut"{}}),}
+\DoxyCodeLine{00235\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Image\ plane\ output\ data\ port\ (string)"{}}).asString();}
+\DoxyCodeLine{00236\ \ \ \ \ \ \ \ \ \_outputUVDataPort.open(\_outputUVDataPortName);}
+\DoxyCodeLine{00237\ \ \ \ \ \}}
+\DoxyCodeLine{00238\ \ \ \ \ \textcolor{keywordflow}{else}\ }
+\DoxyCodeLine{00239\ \ \ \ \ \{\ \ \ }
+\DoxyCodeLine{00240\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}No\ (u,v)\ data\ will\ be\ supplied"{}});}
+\DoxyCodeLine{00241\ \ \ \ \ \ \ \ \ supplyUVdata\ =\ \textcolor{keyword}{false};}
+\DoxyCodeLine{00242\ \ \ \ \ \}}
+\DoxyCodeLine{00243\ }
+\DoxyCodeLine{00244\ \ \ \ \ \_nParticles\ =\ botConfig.check(\textcolor{stringliteral}{"{}nParticles"{}},}
+\DoxyCodeLine{00245\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}1000"{}}),}
+\DoxyCodeLine{00246\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Number\ of\ particles\ used\ in\ the\ tracker\ (int)"{}}).asInt32();}
+\DoxyCodeLine{00247\ }
+\DoxyCodeLine{00248\ \ \ \ \ \_colorTransfPolicy\ =\ botConfig.check(\textcolor{stringliteral}{"{}colorTransfPolicy"{}},}
+\DoxyCodeLine{00249\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}1"{}}),}
+\DoxyCodeLine{00250\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Color\ transformation\ policy\ (int)"{}}).asInt32();}
+\DoxyCodeLine{00251\ \ \ \ \ \textcolor{keywordflow}{if}(\_colorTransfPolicy!=0\ \&\&\ \_colorTransfPolicy!=1)}
+\DoxyCodeLine{00252\ \ \ \ \ \{}
+\DoxyCodeLine{00253\ \ \ \ \ \ \ \ \ yWarning()\ <<\ \textcolor{stringliteral}{"{}Color\ trasformation\ policy\ "{}}<<\_colorTransfPolicy<<\textcolor{stringliteral}{"{}\ is\ not\ yet\ implemented."{}};}
+\DoxyCodeLine{00254\ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00255\ \ \ \ \ \}}
+\DoxyCodeLine{00256\ }
+\DoxyCodeLine{00257\ \ \ \ \ \_inside\_outside\_difference\_weight\ =\ (float)botConfig.check(\textcolor{stringliteral}{"{}insideOutsideDiffWeight"{}},}
+\DoxyCodeLine{00258\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}1.5"{}}),}
+\DoxyCodeLine{00259\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Inside-\/outside\ difference\ weight\ in\ the\ likelihood\ function\ (double)"{}}).asFloat64();}
+\DoxyCodeLine{00260\ }
+\DoxyCodeLine{00261\ \ \ \ \ \_projectionModel\ =\ botConfig.check(\textcolor{stringliteral}{"{}projectionModel"{}},}
+\DoxyCodeLine{00262\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}perspective"{}}),}
+\DoxyCodeLine{00263\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Projection\ model\ (string)"{}}).asString();}
+\DoxyCodeLine{00264\ }
+\DoxyCodeLine{00265\ \ \ \ \ \textcolor{keywordflow}{if}(\_projectionModel==\textcolor{stringliteral}{"{}perspective"{}})}
+\DoxyCodeLine{00266\ \ \ \ \ \{}
+\DoxyCodeLine{00267\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{bool}\ rfOk=\textcolor{keyword}{false};}
+\DoxyCodeLine{00268\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (botConfig.check(\textcolor{stringliteral}{"{}cameraContext"{}})\ \&\&\ botConfig.check(\textcolor{stringliteral}{"{}cameraFile"{}})\ \&\&\ botConfig.check(\textcolor{stringliteral}{"{}cameraGroup"{}}))}
+\DoxyCodeLine{00269\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00270\ \ \ \ \ \ \ \ \ \ \ \ \ ResourceFinder\ camera\_rf;}
+\DoxyCodeLine{00271\ \ \ \ \ \ \ \ \ \ \ \ \ camera\_rf.setDefaultContext(botConfig.find(\textcolor{stringliteral}{"{}cameraContext"{}}).asString().c\_str());}
+\DoxyCodeLine{00272\ \ \ \ \ \ \ \ \ \ \ \ \ camera\_rf.setDefaultConfigFile(botConfig.find(\textcolor{stringliteral}{"{}cameraFile"{}}).asString().c\_str());}
+\DoxyCodeLine{00273\ \ \ \ \ \ \ \ \ \ \ \ \ camera\_rf.configure(0,NULL);}
+\DoxyCodeLine{00274\ \ \ \ \ \ \ \ \ \ \ \ \ Bottle\ \&params=camera\_rf.findGroup(botConfig.find(\textcolor{stringliteral}{"{}cameraGroup"{}}).asString());}
+\DoxyCodeLine{00275\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (!params.isNull())}
+\DoxyCodeLine{00276\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00277\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_calibrationImageWidth\ =params.check(\textcolor{stringliteral}{"{}w"{}},Value(320)).asInt32();}
+\DoxyCodeLine{00278\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_calibrationImageHeight=params.check(\textcolor{stringliteral}{"{}h"{}},Value(240)).asInt32();}
+\DoxyCodeLine{00279\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveFx\ \ \ \ \ \ \ \ \ =(float)params.check(\textcolor{stringliteral}{"{}fx"{}},Value(257.34)).asFloat64();}
+\DoxyCodeLine{00280\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveFy\ \ \ \ \ \ \ \ \ =(float)params.check(\textcolor{stringliteral}{"{}fy"{}},Value(257.34)).asFloat64();}
+\DoxyCodeLine{00281\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveCx\ \ \ \ \ \ \ \ \ =(float)params.check(\textcolor{stringliteral}{"{}cx"{}},Value(160.0)).asFloat64();}
+\DoxyCodeLine{00282\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveCy\ \ \ \ \ \ \ \ \ =(float)params.check(\textcolor{stringliteral}{"{}cy"{}},Value(120.0)).asFloat64();}
+\DoxyCodeLine{00283\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ rfOk=\textcolor{keyword}{true};}
+\DoxyCodeLine{00284\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00285\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00286\ }
+\DoxyCodeLine{00287\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (!rfOk)}
+\DoxyCodeLine{00288\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00289\ \ \ \ \ \ \ \ \ \ \ \ \ \_calibrationImageWidth\ =botConfig.check(\textcolor{stringliteral}{"{}w"{}},Value(320)).asInt32();}
+\DoxyCodeLine{00290\ \ \ \ \ \ \ \ \ \ \ \ \ \_calibrationImageHeight=botConfig.check(\textcolor{stringliteral}{"{}h"{}},Value(240)).asInt32();}
+\DoxyCodeLine{00291\ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveFx\ \ \ \ \ \ \ \ \ =(float)botConfig.check(\textcolor{stringliteral}{"{}perspectiveFx"{}},Value(257.34)).asFloat64();}
+\DoxyCodeLine{00292\ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveFy\ \ \ \ \ \ \ \ \ =(float)botConfig.check(\textcolor{stringliteral}{"{}perspectiveFy"{}},Value(257.34)).asFloat64();}
+\DoxyCodeLine{00293\ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveCx\ \ \ \ \ \ \ \ \ =(float)botConfig.check(\textcolor{stringliteral}{"{}perspectiveCx"{}},Value(160.0)).asFloat64();}
+\DoxyCodeLine{00294\ \ \ \ \ \ \ \ \ \ \ \ \ \_perspectiveCy\ \ \ \ \ \ \ \ \ =(float)botConfig.check(\textcolor{stringliteral}{"{}perspectiveCy"{}},Value(120.0)).asFloat64();}
+\DoxyCodeLine{00295\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00296\ }
+\DoxyCodeLine{00297\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}w\ ="{}}<<\_calibrationImageWidth<<endl;}
+\DoxyCodeLine{00298\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}h\ ="{}}<<\_calibrationImageHeight<<endl;}
+\DoxyCodeLine{00299\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}fx="{}}<<\_perspectiveFx<<endl;}
+\DoxyCodeLine{00300\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}fy="{}}<<\_perspectiveFy<<endl;}
+\DoxyCodeLine{00301\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}cx="{}}<<\_perspectiveCx<<endl;}
+\DoxyCodeLine{00302\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}cy="{}}<<\_perspectiveCy<<endl;}
+\DoxyCodeLine{00303\ \ \ \ \ \}}
+\DoxyCodeLine{00304\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00305\ \ \ \ \ \{}
+\DoxyCodeLine{00306\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_projectionModel==\textcolor{stringliteral}{"{}equidistance"{}}\ ||\ \_projectionModel==\textcolor{stringliteral}{"{}unified"{}})}
+\DoxyCodeLine{00307\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00308\ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\textcolor{stringliteral}{"{}Projection\ model\ "{}}<<\_projectionModel<<\textcolor{stringliteral}{"{}\ is\ not\ yet\ implemented."{}};}
+\DoxyCodeLine{00309\ \ \ \ \ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00310\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00311\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00312\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00313\ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\textcolor{stringliteral}{"{}The\ projection\ model\ you\ specified\ ("{}}<<\_projectionModel<<\textcolor{stringliteral}{"{})\ is\ not\ supported."{}};}
+\DoxyCodeLine{00314\ \ \ \ \ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00315\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00316\ \ \ \ \ \}}
+\DoxyCodeLine{00317\ }
+\DoxyCodeLine{00318\ \ \ \ \ \_initializationMethod\ =\ botConfig.check(\textcolor{stringliteral}{"{}initializationMethod"{}},}
+\DoxyCodeLine{00319\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}search"{}}),}
+\DoxyCodeLine{00320\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Initialization\ method\ (string)"{}}).asString();}
+\DoxyCodeLine{00321\ }
+\DoxyCodeLine{00322\ \ \ \ \ \textcolor{keywordflow}{if}(\_initializationMethod==\textcolor{stringliteral}{"{}3dEstimate"{}})}
+\DoxyCodeLine{00323\ \ \ \ \ \{}
+\DoxyCodeLine{00324\ \ \ \ \ \ \ \ \ \_initialX\ =\ botConfig.check(\textcolor{stringliteral}{"{}initialX"{}},}
+\DoxyCodeLine{00325\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}0"{}}),}
+\DoxyCodeLine{00326\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Estimated\ initial\ X\ position\ [m]\ (double)"{}}).asFloat64()*1000;\ \textcolor{comment}{//meters\ to\ millimeters}}
+\DoxyCodeLine{00327\ \ \ \ \ \ \ \ \ \_initialY\ =\ botConfig.check(\textcolor{stringliteral}{"{}initialY"{}},}
+\DoxyCodeLine{00328\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}0"{}}),}
+\DoxyCodeLine{00329\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Estimated\ initial\ Y\ position\ [m]\ (double)"{}}).asFloat64()*1000;\ \textcolor{comment}{//meters\ to\ millimeters}}
+\DoxyCodeLine{00330\ \ \ \ \ \ \ \ \ \_initialZ\ =\ botConfig.check(\textcolor{stringliteral}{"{}initialZ"{}},}
+\DoxyCodeLine{00331\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}1000"{}}),}
+\DoxyCodeLine{00332\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Estimated\ initial\ Z\ position\ [m]\ (double)"{}}).asFloat64()*1000;\ \textcolor{comment}{//meters\ to\ millimeters}}
+\DoxyCodeLine{00333\ \ \ \ \ \}}
+\DoxyCodeLine{00334\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00335\ \ \ \ \ \{}
+\DoxyCodeLine{00336\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_initializationMethod==\textcolor{stringliteral}{"{}2dEstimate"{}}\ ||\ \_initializationMethod==\textcolor{stringliteral}{"{}search"{}})}
+\DoxyCodeLine{00337\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00338\ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\ \textcolor{stringliteral}{"{}Initialization\ method\ "{}}<<\_initializationMethod<<\textcolor{stringliteral}{"{}\ is\ not\ yet\ implemented."{}};}
+\DoxyCodeLine{00339\ \ \ \ \ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00340\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00341\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00342\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00343\ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\ \textcolor{stringliteral}{"{}The\ initialization\ method\ you\ specified\ ("{}}<<\_initializationMethod<<\textcolor{stringliteral}{"{})\ is\ not\ supported."{}};}
+\DoxyCodeLine{00344\ \ \ \ \ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00345\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00346\ \ \ \ \ \}}
+\DoxyCodeLine{00347\ }
+\DoxyCodeLine{00348\ \ \ \ \ \_trackedObjectType\ =\ botConfig.check(\textcolor{stringliteral}{"{}trackedObjectType"{}},}
+\DoxyCodeLine{00349\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}sphere"{}}),}
+\DoxyCodeLine{00350\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Tracked\ object\ type\ (string)"{}}).asString();}
+\DoxyCodeLine{00351\ \ \ \ \ \textcolor{keywordflow}{if}(\_trackedObjectType==\textcolor{stringliteral}{"{}sphere"{}})}
+\DoxyCodeLine{00352\ \ \ \ \ \{}
+\DoxyCodeLine{00353\ \ \ \ \ \ \ \ \ ;\textcolor{comment}{//good,\ this\ one\ is\ implemented.}}
+\DoxyCodeLine{00354\ \ \ \ \ \textcolor{comment}{//0\ means\ inner\ and\ outer\ circle,\ 1\ means\ just\ one\ circle\ of\ the\ correct\ size.}}
+\DoxyCodeLine{00355\ \ \ \ \ \_circleVisualizationMode\ =\ botConfig.check(\textcolor{stringliteral}{"{}circleVisualizationMode"{}},}
+\DoxyCodeLine{00356\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}0"{}}),}
+\DoxyCodeLine{00357\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Visualization\ mode\ for\ the\ sphere\ (int)"{}}).asInt32();}
+\DoxyCodeLine{00358\ \ \ \ \ \}}
+\DoxyCodeLine{00359\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00360\ \ \ \ \ \{}
+\DoxyCodeLine{00361\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_trackedObjectType==\textcolor{stringliteral}{"{}parallelogram"{}})}
+\DoxyCodeLine{00362\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00363\ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\ \textcolor{stringliteral}{"{}Tracked\ object\ type\ "{}}<<\_trackedObjectType<<\textcolor{stringliteral}{"{}\ is\ not\ yet\ implemented."{}};}
+\DoxyCodeLine{00364\ \ \ \ \ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00365\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00366\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00367\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00368\ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\ \textcolor{stringliteral}{"{}The\ tracked\ object\ type\ you\ specified\ ("{}}<<\_trackedObjectType<<\textcolor{stringliteral}{"{})\ is\ not\ supported."{}};}
+\DoxyCodeLine{00369\ \ \ \ \ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};\ \textcolor{comment}{//stop\ the\ execution,\ after\ checking\ all\ the\ parameters.}}
+\DoxyCodeLine{00370\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00371\ \ \ \ \ \}}
+\DoxyCodeLine{00372\ }
+\DoxyCodeLine{00373\ \ \ \ \ \textcolor{comment}{//*****************************************************}}
+\DoxyCodeLine{00374\ \ \ \ \ \textcolor{comment}{//Build\ and\ read\ the\ color\ model\ for\ the\ tracked\ object}}
+\DoxyCodeLine{00375\ \ \ \ \ \textcolor{comment}{//*****************************************************}}
+\DoxyCodeLine{00376\ \ \ \ \ \textcolor{comment}{//}}
+\DoxyCodeLine{00377\ \ \ \ \ trackedObjectColorTemplate\ =\ rf.findFile(\textcolor{stringliteral}{"{}trackedObjectColorTemplate"{}});}
+\DoxyCodeLine{00378\ \ \ \ \ dataFileName\ =\ rf.findFile(\textcolor{stringliteral}{"{}trackedObjectTemp"{}});}
+\DoxyCodeLine{00379\ \ \ \ \ \textcolor{comment}{//cout<<"{}\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$\$"{}<<trackedObjectColorTemplate<<endl;}}
+\DoxyCodeLine{00380\ \ \ }
+\DoxyCodeLine{00381\ \ \ \ \ failure=computeTemplateHistogram(trackedObjectColorTemplate,dataFileName);}
+\DoxyCodeLine{00382\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{00383\ \ \ \ \ \{}
+\DoxyCodeLine{00384\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ computing\ the\ template\ histogram."{}});}
+\DoxyCodeLine{00385\ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};}
+\DoxyCodeLine{00386\ \ \ \ \ \}}
+\DoxyCodeLine{00387\ }
+\DoxyCodeLine{00388\ \ \ \ \ failure=readModelHistogram(\_modelHistogramMat,dataFileName.c\_str());}
+\DoxyCodeLine{00389\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{00390\ \ \ \ \ \{}
+\DoxyCodeLine{00391\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ reading\ the\ template\ histogram."{}});}
+\DoxyCodeLine{00392\ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};}
+\DoxyCodeLine{00393\ \ \ \ \ \}}
+\DoxyCodeLine{00394\ }
+\DoxyCodeLine{00395\ \ \ \ \ \textcolor{comment}{//*******************************************}}
+\DoxyCodeLine{00396\ \ \ \ \ \textcolor{comment}{//Read\ the\ shape\ model\ for\ the\ tracked\ object}}
+\DoxyCodeLine{00397\ \ \ \ \ \textcolor{comment}{//*******************************************}}
+\DoxyCodeLine{00398\ \ \ \ \ trackedObjectShapeTemplate\ =\ rf.findFile(\textcolor{stringliteral}{"{}trackedObjectShapeTemplate"{}});}
+\DoxyCodeLine{00399\ \ \ \ \ failure=readInitialmodel3dPoints(\_model3dPointsMat,trackedObjectShapeTemplate);}
+\DoxyCodeLine{00400\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{00401\ \ \ \ \ \{}
+\DoxyCodeLine{00402\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ reading\ the\ model\ 3D\ points."{}});}
+\DoxyCodeLine{00403\ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};}
+\DoxyCodeLine{00404\ \ \ \ \ \}}
+\DoxyCodeLine{00405\ }
+\DoxyCodeLine{00406\ \ \ \ \ \textcolor{keywordflow}{if}((\_trackedObjectType==\textcolor{stringliteral}{"{}sphere"{}})\ \&\&\ (\_circleVisualizationMode==1))}
+\DoxyCodeLine{00407\ \ \ \ \ \{}
+\DoxyCodeLine{00408\ \ \ \ \ \ \ \ \ \textcolor{comment}{//create\ \_visualization3dPointsMat\ and\ fill\ it\ with\ the\ average\ between\ outer\ and\ inner\ 3D\ points.}}
+\DoxyCodeLine{00409\ \ \ \ \ \ \ \ \ \_visualization3dPointsMat.create(\ 3,\ 2*nPixels,\ CV\_32FC1\ );}
+\DoxyCodeLine{00410\ \ \ \ \ \ \ \ \ \textcolor{comment}{//only\ the\ first\ half\ of\ this\ matrix\ is\ used.\ the\ second\ part\ can\ be\ full\ of\ rubbish\ (not\ zeros,\ I\ guess).}}
+\DoxyCodeLine{00411\ \ \ \ \ \ \ \ \ \_visualization3dPointsMat.setTo(1);}
+\DoxyCodeLine{00412\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(row=0;row<3;row++)}
+\DoxyCodeLine{00413\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00414\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(column=0;column<nPixels;column++)}
+\DoxyCodeLine{00415\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00416\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_visualization3dPointsMat.at<\textcolor{keywordtype}{float}>(row,\ column)=(\_model3dPointsMat.at<\textcolor{keywordtype}{float}>(row,\ column)+\_model3dPointsMat.at<\textcolor{keywordtype}{float}>(row,\ column+nPixels))/2;}
+\DoxyCodeLine{00417\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00418\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00419\ \ \ \ \ \}}
+\DoxyCodeLine{00420\ }
+\DoxyCodeLine{00421\ \ \ \ \ \textcolor{comment}{//***************************************************}}
+\DoxyCodeLine{00422\ \ \ \ \ \textcolor{comment}{//Read\ the\ motion\ model\ matrix\ for\ the\ tracked\ object}}
+\DoxyCodeLine{00423\ \ \ \ \ \textcolor{comment}{//***************************************************}}
+\DoxyCodeLine{00424\ }
+\DoxyCodeLine{00425\ \ \ \ \ \_accelStDev\ =\ (float)botConfig.check(\textcolor{stringliteral}{"{}accelStDev"{}},}
+\DoxyCodeLine{00426\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(150.0),}
+\DoxyCodeLine{00427\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}StDev\ of\ acceleration\ noise\ (double)"{}}).asFloat64();}
+\DoxyCodeLine{00428\ }
+\DoxyCodeLine{00429\ \ \ \ \ motionModelMatrix\ =\ rf.findFile(\textcolor{stringliteral}{"{}motionModelMatrix"{}});}
+\DoxyCodeLine{00430\ }
+\DoxyCodeLine{00431\ \ \ \ \ \textcolor{comment}{//allocate\ space\ for\ the\ \_A\ matrix.\ 32bit\ floats,\ one\ channel.}}
+\DoxyCodeLine{00432\ \ \ \ \ \_A.create(7,7,CV\_32FC1);}
+\DoxyCodeLine{00433\ \ \ \ \ failure=readMotionModelMatrix(\_A,\ motionModelMatrix);}
+\DoxyCodeLine{00434\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{00435\ \ \ \ \ \{}
+\DoxyCodeLine{00436\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ reading\ the\ motion\ model\ matrix."{}});}
+\DoxyCodeLine{00437\ \ \ \ \ \ \ \ \ quit=\textcolor{keyword}{true};}
+\DoxyCodeLine{00438\ \ \ \ \ \}}
+\DoxyCodeLine{00439\ }
+\DoxyCodeLine{00440\ \ \ \ \ \textcolor{comment}{//allocate\ memory\ for\ the\ particles;}}
+\DoxyCodeLine{00441\ \ \ \ \ \_particles.create(7,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00442\ \ \ \ \ \textcolor{comment}{//fill\ the\ memory\ with\ zeros,\ so\ that\ valgrind\ won't\ complain.}}
+\DoxyCodeLine{00443\ \ \ \ \ \_particles.setTo(0);}
+\DoxyCodeLine{00444\ }
+\DoxyCodeLine{00445\ \ \ \ \ \textcolor{comment}{//define\ ways\ of\ accessing\ the\ particles:}}
+\DoxyCodeLine{00446\ \ \ \ \ \_particles1\ =\ \_particles.row(0);}
+\DoxyCodeLine{00447\ \ \ \ \ \_particles2\ =\ \_particles.row(1);}
+\DoxyCodeLine{00448\ \ \ \ \ \_particles3\ =\ \_particles.row(2);}
+\DoxyCodeLine{00449\ \ \ \ \ \_particles4\ =\ \_particles.row(3);}
+\DoxyCodeLine{00450\ \ \ \ \ \_particles5\ =\ \_particles.row(4);}
+\DoxyCodeLine{00451\ \ \ \ \ \_particles6\ =\ \_particles.row(5);}
+\DoxyCodeLine{00452\ \ \ \ \ \_particles7\ =\ \_particles.row(6);}
+\DoxyCodeLine{00453\ \ \ \ \ \_particles1to6\ =\ \_particles.rowRange(0,\ 6);}
+\DoxyCodeLine{00454\ }
+\DoxyCodeLine{00455\ \ \ \ \ \textcolor{comment}{//allocate\ memory\ for\ the\ "{}new"{}\ particles;}}
+\DoxyCodeLine{00456\ \ \ \ \ \_newParticles.create(7,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00457\ \ \ \ \ \_newParticles1to6\ =\ \_newParticles.rowRange(0,\ 6);}
+\DoxyCodeLine{00458\ }
+\DoxyCodeLine{00459\ \ \ \ \ \textcolor{comment}{//allocate\ memory\ for\ "{}noise"{}}}
+\DoxyCodeLine{00460\ \ \ \ \ \_noise.create(6,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00461\ \ \ \ \ \_noise.setTo(0);}
+\DoxyCodeLine{00462\ \ \ \ \ \_noise1\ =\ \_noise.rowRange(0,\ 3);}
+\DoxyCodeLine{00463\ \ \ \ \ \_noise1.setTo(0);}
+\DoxyCodeLine{00464\ \ \ \ \ \_noise2\ =\ \_noise.rowRange(3,\ 6);}
+\DoxyCodeLine{00465\ \ \ \ \ \_noise2.setTo(0);}
+\DoxyCodeLine{00466\ }
+\DoxyCodeLine{00467\ \ \ \ \ \textcolor{comment}{//resampling-\/related\ stuff.}}
+\DoxyCodeLine{00468\ \ \ \ \ \_nChildren.create(1,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00469\ \ \ \ \ \_label.create(1,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00470\ \ \ \ \ \_ramp.create(1,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00471\ \ \ \ \ \_u.create(1,\_nParticles,CV\_32FC1);}
+\DoxyCodeLine{00472\ }
+\DoxyCodeLine{00473\ \ \ \ \ \_cumWeight.create(1,\_nParticles+1,CV\_32FC1);}
+\DoxyCodeLine{00474\ }
+\DoxyCodeLine{00475\ \ \ \ \ \textcolor{keywordtype}{int}\ count;}
+\DoxyCodeLine{00476\ \ \ \ \ \textcolor{keywordflow}{for}(count=0;count<\_nParticles;count++)}
+\DoxyCodeLine{00477\ \ \ \ \ \{}
+\DoxyCodeLine{00478\ \ \ \ \ \ \ \ \ \_ramp.at<\textcolor{keywordtype}{float}>(0,\ count)=(\textcolor{keywordtype}{float})count+1.0F;}
+\DoxyCodeLine{00479\ \ \ \ \ \}}
+\DoxyCodeLine{00480\ }
+\DoxyCodeLine{00481\ \ \ \ \ temp\ =\ botConfig.check(\textcolor{stringliteral}{"{}saveImagesWithOpencv"{}},}
+\DoxyCodeLine{00482\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}false"{}}),}
+\DoxyCodeLine{00483\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Save\ elaborated\ images\ with\ OpenCV?\ (string)"{}}).asString();}
+\DoxyCodeLine{00484\ \ \ \ \ \textcolor{keywordflow}{if}(temp==\textcolor{stringliteral}{"{}true"{}})}
+\DoxyCodeLine{00485\ \ \ \ \ \{}
+\DoxyCodeLine{00486\ \ \ \ \ \ \ \ \ \_saveImagesWithOpencv=\textcolor{keyword}{true};}
+\DoxyCodeLine{00487\ \ \ \ \ \}}
+\DoxyCodeLine{00488\ }
+\DoxyCodeLine{00489\ \ \ \ \ \textcolor{keywordflow}{if}(\_saveImagesWithOpencv)}
+\DoxyCodeLine{00490\ \ \ \ \ \{}
+\DoxyCodeLine{00491\ \ \ \ \ \ \ \ \ \_saveImagesWithOpencvDir\ =\ botConfig.check(\textcolor{stringliteral}{"{}saveImagesWithOpencvDir"{}},}
+\DoxyCodeLine{00492\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Value(\textcolor{stringliteral}{"{}"{}}),}
+\DoxyCodeLine{00493\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{stringliteral}{"{}Directory\ where\ to\ save\ the\ elaborated\ images\ (string)"{}}).asString();}
+\DoxyCodeLine{00494\ \ \ \ \ \}}
+\DoxyCodeLine{00495\ }
+\DoxyCodeLine{00496\ \ \ \ \ \textcolor{keywordflow}{if}(\_initializationMethod==\textcolor{stringliteral}{"{}3dEstimate"{}})}
+\DoxyCodeLine{00497\ \ \ \ \ \{}
+\DoxyCodeLine{00498\ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}Initialization\ method\ =\ 3dEstimate."{}<<endl;}}
+\DoxyCodeLine{00499\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*************************************************************************}}
+\DoxyCodeLine{00500\ \ \ \ \ \ \ \ \ \textcolor{comment}{//generate\ a\ set\ of\ random\ particles\ near\ the\ estimated\ initial\ 3D\ position}}
+\DoxyCodeLine{00501\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*************************************************************************}}
+\DoxyCodeLine{00502\ }
+\DoxyCodeLine{00503\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ mean,velocityStDev;}
+\DoxyCodeLine{00504\ \ \ \ \ \ \ \ \ velocityStDev=0;\ \textcolor{comment}{//warning\ ???\ !!!\ I'm\ setting\ parameters\ for\ the\ dynamic\ model\ here.}}
+\DoxyCodeLine{00505\ }
+\DoxyCodeLine{00506\ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ X}}
+\DoxyCodeLine{00507\ \ \ \ \ \ \ \ \ mean=(float)\_initialX;}
+\DoxyCodeLine{00508\ \ \ \ \ \ \ \ \ rngState.fill(\_particles1,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00509\ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ Y}}
+\DoxyCodeLine{00510\ \ \ \ \ \ \ \ \ mean=(float)\_initialY;}
+\DoxyCodeLine{00511\ \ \ \ \ \ \ \ \ rngState.fill(\_particles2,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00512\ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ Z}}
+\DoxyCodeLine{00513\ \ \ \ \ \ \ \ \ mean=(float)\_initialZ;}
+\DoxyCodeLine{00514\ \ \ \ \ \ \ \ \ rngState.fill(\_particles3,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00515\ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ VX}}
+\DoxyCodeLine{00516\ \ \ \ \ \ \ \ \ mean=0;}
+\DoxyCodeLine{00517\ \ \ \ \ \ \ \ \ rngState.fill(\_particles4,\ cv::RNG::NORMAL,\ mean,\ velocityStDev);}
+\DoxyCodeLine{00518\ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ VY}}
+\DoxyCodeLine{00519\ \ \ \ \ \ \ \ \ rngState.fill(\_particles5,\ cv::RNG::NORMAL,\ mean,\ velocityStDev);}
+\DoxyCodeLine{00520\ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ VZ}}
+\DoxyCodeLine{00521\ \ \ \ \ \ \ \ \ rngState.fill(\_particles6,\ cv::RNG::NORMAL,\ mean,\ velocityStDev);}
+\DoxyCodeLine{00522\ \ \ \ \ \}}
+\DoxyCodeLine{00523\ }
+\DoxyCodeLine{00524\ \ \ \ \ downsampler=0;\ \textcolor{comment}{//this\ thing\ is\ used\ to\ send\ less\ data\ to\ the\ plotter}}
+\DoxyCodeLine{00525\ }
+\DoxyCodeLine{00526\ \ \ \ \ \textcolor{comment}{//Matrices-\/related\ stuff.}}
+\DoxyCodeLine{00527\ \ \ \ \ \textcolor{comment}{//connect\ headers\ to\ data,\ allocate\ space...}}
+\DoxyCodeLine{00528\ \ \ \ \ \_rzMat.create(3,\ 3,\ CV\_32FC1);}
+\DoxyCodeLine{00529\ \ \ \ \ \_ryMat.create(3,\ 3,\ CV\_32FC1);}
+\DoxyCodeLine{00530\ \ \ \ \ \_uv.create(2,2*nPixels,\ CV\_32FC1);}
+\DoxyCodeLine{00531\ }
+\DoxyCodeLine{00532\ \ \ \ \ \_tempMat1\ =\ \_tempMat.row(0);}
+\DoxyCodeLine{00533\ }
+\DoxyCodeLine{00534\ \ \ \ \ \_tempMat2\ =\ \_tempMat.row(1);}
+\DoxyCodeLine{00535\ }
+\DoxyCodeLine{00536\ \ \ \ \ \_tempMat3\ =\ \_tempMat.row(2);}
+\DoxyCodeLine{00537\ }
+\DoxyCodeLine{00538\ \ \ \ \ \_p2Mat1\ =\ \_points2Mat.row(0);}
+\DoxyCodeLine{00539\ \ \ \ \ \_p2Mat3\ =\ \_points2Mat.row(2);}
+\DoxyCodeLine{00540\ }
+\DoxyCodeLine{00541\ \ \ \ \ \_drawingMat.create(3,\ 2*nPixels,\ CV\_32FC1);}
+\DoxyCodeLine{00542\ \ \ \ \ \_projectionMat.create(2,\ 3,\ CV\_32FC1);}
+\DoxyCodeLine{00543\ }
+\DoxyCodeLine{00544\ }
+\DoxyCodeLine{00545\ \ \ \ \ \textcolor{comment}{//testOpenCv();\ //Used\ to\ test\ stuff.}}
+\DoxyCodeLine{00546\ }
+\DoxyCodeLine{00547\ \ \ \ \ \textcolor{comment}{//**********************************}}
+\DoxyCodeLine{00548\ \ \ \ \ \textcolor{comment}{//Write\ the\ header\ line\ for\ the\ data}}
+\DoxyCodeLine{00549\ \ \ \ \ \textcolor{comment}{//**********************************}}
+\DoxyCodeLine{00550\ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[37;1m"{}<<"{}\ \ frame\#"{};}}
+\DoxyCodeLine{00551\ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[32;1m"{}<<"{}\ \ \ meanX"{};}}
+\DoxyCodeLine{00552\ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ \ \ \ meanY"{};}}
+\DoxyCodeLine{00553\ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ \ \ \ meanZ"{};}}
+\DoxyCodeLine{00554\ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[37;1m\ \ \ Likelihood"{};}}
+\DoxyCodeLine{00555\ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ Seing"{};}}
+\DoxyCodeLine{00556\ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[33;1m\ \ meanU"{};}}
+\DoxyCodeLine{00557\ \ \ \ \ \textcolor{comment}{//cout<<"{}\ meanV"{};}}
+\DoxyCodeLine{00558\ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[37;1m\ \ fps"{}<<"{}\(\backslash\)033[0m"{}<<endl;}}
+\DoxyCodeLine{00559\ }
+\DoxyCodeLine{00560\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ frame\#"{}};}
+\DoxyCodeLine{00561\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ meanX"{}};}
+\DoxyCodeLine{00562\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ meanY"{}};}
+\DoxyCodeLine{00563\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ meanZ"{}};}
+\DoxyCodeLine{00564\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ Likelihood"{}};}
+\DoxyCodeLine{00565\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ Seing"{}};}
+\DoxyCodeLine{00566\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ meanU"{}};}
+\DoxyCodeLine{00567\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ meanV"{}};}
+\DoxyCodeLine{00568\ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ fps"{}}<<endl;}
+\DoxyCodeLine{00569\ }
+\DoxyCodeLine{00570\ \ \ \ \ \textcolor{comment}{//*********************************************************************}}
+\DoxyCodeLine{00571\ \ \ \ \ \textcolor{comment}{//Read\ one\ image\ from\ the\ stream.}}
+\DoxyCodeLine{00572\ \ \ \ \ \textcolor{comment}{//*********************************************************************}}
+\DoxyCodeLine{00573\ }
+\DoxyCodeLine{00574\ \ \ \ \ \_yarpImage\ =\ \_inputVideoPort.read();}
+\DoxyCodeLine{00575\ \ \ \ \ \_inputVideoPort.getEnvelope(\_yarpTimestamp);}
+\DoxyCodeLine{00576\ }
+\DoxyCodeLine{00577\ \ \ \ \ \textcolor{keywordflow}{if}\ (\_yarpImage\ !=\ NULL)}
+\DoxyCodeLine{00578\ \ \ \ \ \{}
+\DoxyCodeLine{00579\ \ \ \ \ \ \ \ \ widthRatio=(double)\_yarpImage-\/>width()/(double)\_calibrationImageWidth;}
+\DoxyCodeLine{00580\ \ \ \ \ \ \ \ \ heightRatio=(double)\_yarpImage-\/>height()/(double)\_calibrationImageHeight;}
+\DoxyCodeLine{00581\ \ \ \ \ \ \ \ \ \_perspectiveFx=\_perspectiveFx*(float)widthRatio;}
+\DoxyCodeLine{00582\ \ \ \ \ \ \ \ \ \_perspectiveFy=\_perspectiveFy*(float)heightRatio;}
+\DoxyCodeLine{00583\ \ \ \ \ \ \ \ \ \_perspectiveCx=\_perspectiveCx*(float)widthRatio;}
+\DoxyCodeLine{00584\ \ \ \ \ \ \ \ \ \_perspectiveCy=\_perspectiveCy*(float)heightRatio;}
+\DoxyCodeLine{00585\ }
+\DoxyCodeLine{00586\ \ \ \ \ \ \ \ \ \_rawImage.create(\_yarpImage-\/>height(),\ \_yarpImage-\/>width(),\ CV\_8UC3);}
+\DoxyCodeLine{00587\ \ \ \ \ \ \ \ \ \_transformedImage.create(\_yarpImage-\/>height(),\ \_yarpImage-\/>width(),\ CV\_8UC3);}
+\DoxyCodeLine{00588\ \ \ \ \ \ \ \ \ toCvMat(*\_yarpImage).copyTo(\_rawImage);}
+\DoxyCodeLine{00589\ }
+\DoxyCodeLine{00590\ \ \ \ \ \ \ \ \ rgbToYuvBinMatLut(\_rawImage,\_transformedImage,\_lut);}
+\DoxyCodeLine{00591\ }
+\DoxyCodeLine{00592\ \ \ \ \ \ \ \ \ \_framesNotTracking=0;}
+\DoxyCodeLine{00593\ \ \ \ \ \ \ \ \ \_frameCounter=1;}
+\DoxyCodeLine{00594\ \ \ \ \ \ \ \ \ \_attentionOutput=0;}
+\DoxyCodeLine{00595\ }
+\DoxyCodeLine{00596\ \ \ \ \ \ \ \ \ \_lastU=\_yarpImage-\/>width()/2.0F;}
+\DoxyCodeLine{00597\ \ \ \ \ \ \ \ \ \_lastV=\_yarpImage-\/>height()/2.0F;}
+\DoxyCodeLine{00598\ }
+\DoxyCodeLine{00599\ \ \ \ \ \ \ \ \ \_initialTime=0;}
+\DoxyCodeLine{00600\ \ \ \ \ \ \ \ \ \_finalTime=0;}
+\DoxyCodeLine{00601\ \ \ \ \ \ \ \ \ \_firstFrame=\textcolor{keyword}{true};}
+\DoxyCodeLine{00602\ \ \ \ \ \}}
+\DoxyCodeLine{00603\ }
+\DoxyCodeLine{00604\ \ \ \ \ \textcolor{keywordflow}{if}(quit==\textcolor{keyword}{true})}
+\DoxyCodeLine{00605\ \ \ \ \ \{}
+\DoxyCodeLine{00606\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}There\ were\ problems\ initializing\ the\ object:\ the\ execution\ was\ interrupted."{}});}
+\DoxyCodeLine{00607\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};\ \textcolor{comment}{//there\ were\ problems\ initializing\ the\ objet:\ stop\ the\ execution.}}
+\DoxyCodeLine{00608\ \ \ \ \ \}}
+\DoxyCodeLine{00609\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00610\ \ \ \ \ \{}
+\DoxyCodeLine{00611\ \ \ \ \ \ \ \ \ \_doneInitializing=\textcolor{keyword}{true};}
+\DoxyCodeLine{00612\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};\ \ \textcolor{comment}{//the\ object\ was\ set\ up\ successfully.}}
+\DoxyCodeLine{00613\ \ \ \ \ \}}
+\DoxyCodeLine{00614\ \}}
+\DoxyCodeLine{00615\ }
+\DoxyCodeLine{00616\ \textcolor{comment}{//member\ that\ closes\ the\ object.}}
+\DoxyCodeLine{00617\ \textcolor{keywordtype}{bool}\ PF3DTracker::close()}
+\DoxyCodeLine{00618\ \{}
+\DoxyCodeLine{00619\ \ \ \ \ \_inputVideoPort.close();}
+\DoxyCodeLine{00620\ \ \ \ \ \_outputVideoPort.close();}
+\DoxyCodeLine{00621\ \ \ \ \ \_outputDataPort.close();}
+\DoxyCodeLine{00622\ \ \ \ \ \_outputUVDataPort.close();}
+\DoxyCodeLine{00623\ \ \ \ \ \_inputParticlePort.close();}
+\DoxyCodeLine{00624\ \ \ \ \ \_outputParticlePort.close();}
+\DoxyCodeLine{00625\ \ \ \ \ \_outputAttentionPort.close();}
+\DoxyCodeLine{00626\ }
+\DoxyCodeLine{00627\ \ \ \ \ \_A.release();}
+\DoxyCodeLine{00628\ }
+\DoxyCodeLine{00629\ \ \ \ \ \_particles.release();}
+\DoxyCodeLine{00630\ }
+\DoxyCodeLine{00631\ \ \ \ \ \_newParticles.release();}
+\DoxyCodeLine{00632\ }
+\DoxyCodeLine{00633\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{00634\ \}}
+\DoxyCodeLine{00635\ }
+\DoxyCodeLine{00636\ \textcolor{comment}{//member\ that\ closes\ the\ object.}}
+\DoxyCodeLine{00637\ \textcolor{keywordtype}{bool}\ PF3DTracker::interruptModule()}
+\DoxyCodeLine{00638\ \{}
+\DoxyCodeLine{00639\ \ \ \ \ \_inputVideoPort.interrupt();}
+\DoxyCodeLine{00640\ \ \ \ \ \_outputVideoPort.interrupt();}
+\DoxyCodeLine{00641\ \ \ \ \ \_outputDataPort.interrupt();}
+\DoxyCodeLine{00642\ \ \ \ \ \_outputUVDataPort.interrupt();}
+\DoxyCodeLine{00643\ \ \ \ \ \_inputParticlePort.interrupt();}
+\DoxyCodeLine{00644\ \ \ \ \ \_outputParticlePort.interrupt();}
+\DoxyCodeLine{00645\ \ \ \ \ \_outputAttentionPort.interrupt();}
+\DoxyCodeLine{00646\ }
+\DoxyCodeLine{00647\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{00648\ \}}
+\DoxyCodeLine{00649\ }
+\DoxyCodeLine{00650\ \textcolor{comment}{//member\ that\ is\ repeatedly\ called\ by\ YARP,\ to\ give\ this\ object\ the\ chance\ to\ do\ something.}}
+\DoxyCodeLine{00651\ \textcolor{comment}{//should\ this\ function\ return\ "{}false"{},\ the\ object\ would\ be\ terminated.}}
+\DoxyCodeLine{00652\ \textcolor{comment}{//I\ already\ have\ one\ image,\ when\ I\ get\ here\ (I\ either\ acquire\ it\ in\ the\ initialization\ method\ or\ in\ the\ end\ of\ this\ same\ method).}}
+\DoxyCodeLine{00653\ \textcolor{keywordtype}{bool}\ PF3DTracker::updateModule()}
+\DoxyCodeLine{00654\ \{}
+\DoxyCodeLine{00655\ \ \ \ \ \textcolor{keywordflow}{if}(\_doneInitializing)}
+\DoxyCodeLine{00656\ \ \ \ \ \{}
+\DoxyCodeLine{00657\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{int}\ count;}
+\DoxyCodeLine{00658\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{unsigned}\ \textcolor{keywordtype}{int}\ seed;}
+\DoxyCodeLine{00659\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ likelihood,\ mean,\ maxX,\ maxY,\ maxZ;}
+\DoxyCodeLine{00660\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ weightedMeanX,\ weightedMeanY,\ weightedMeanZ;}
+\DoxyCodeLine{00661\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ meanU;}
+\DoxyCodeLine{00662\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ meanV;}
+\DoxyCodeLine{00663\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ wholeCycle;}
+\DoxyCodeLine{00664\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{string}\ outputFileName;}
+\DoxyCodeLine{00665\ \ \ \ \ \ \ \ \ stringstream\ out;}
+\DoxyCodeLine{00666\ }
+\DoxyCodeLine{00667\ \ \ \ \ \ \ \ \ seed=rand();}
+\DoxyCodeLine{00668\ }
+\DoxyCodeLine{00669\ \ \ \ \ \ \ \ \ \_finalTime=yarp::os::Time::now();}
+\DoxyCodeLine{00670\ \ \ \ \ \ \ \ \ wholeCycle=(float)(\_finalTime-\/\_initialTime);}
+\DoxyCodeLine{00671\ \ \ \ \ \ \ \ \ \_initialTime=yarp::os::Time::now();}
+\DoxyCodeLine{00672\ }
+\DoxyCodeLine{00673\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{00674\ \ \ \ \ \ \ \ \ \textcolor{comment}{//calculate\ the\ likelihood\ of\ each\ particle}}
+\DoxyCodeLine{00675\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{00676\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ sumLikelihood=0.0;}
+\DoxyCodeLine{00677\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ maxLikelihood=0.0;}
+\DoxyCodeLine{00678\ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{int}\ \ \ maxIndex=-\/1;}
+\DoxyCodeLine{00679\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(count=0;count<\ \_nParticles;count++)}
+\DoxyCodeLine{00680\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00681\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_colorTransfPolicy==0)}
+\DoxyCodeLine{00682\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00683\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ evaluateHypothesisPerspective(\_model3dPointsMat,\_particles.at<\textcolor{keywordtype}{float}>(0,\ count),\_particles.at<\textcolor{keywordtype}{float}>(1,\ count),\_particles.at<\textcolor{keywordtype}{float}>(2,\ count),\_modelHistogramMat,\_transformedImage,\_perspectiveFx,\_perspectiveFy,\ \_perspectiveCx,\_perspectiveCy,\_inside\_outside\_difference\_weight,likelihood);}
+\DoxyCodeLine{00684\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00685\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00686\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00687\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_colorTransfPolicy==1)}
+\DoxyCodeLine{00688\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00689\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ evaluateHypothesisPerspectiveFromRgbImage(\_model3dPointsMat,\_particles.at<\textcolor{keywordtype}{float}>(0,\ count),\_particles.at<\textcolor{keywordtype}{float}>(1,\ count),\_particles.at<\textcolor{keywordtype}{float}>(2,\ count),\_modelHistogramMat,\_rawImage,\_perspectiveFx,\_perspectiveFy,\ \_perspectiveCx,\_perspectiveCy,\_inside\_outside\_difference\_weight,likelihood);}
+\DoxyCodeLine{00690\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00691\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00692\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00693\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ yWarning()\ <<\ \textcolor{stringliteral}{"{}Wrong\ ID\ for\ color\ transformation\ policy:"{}}<<\_colorTransfPolicy<<\textcolor{stringliteral}{"{}.\ Quitting."{}};}
+\DoxyCodeLine{00694\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{00695\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00696\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00697\ \ \ \ \ }
+\DoxyCodeLine{00698\ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(6,\ count)\ =\ likelihood;}
+\DoxyCodeLine{00699\ \ \ \ \ \ \ \ \ \ \ \ \ sumLikelihood+=likelihood;}
+\DoxyCodeLine{00700\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(likelihood>maxLikelihood)}
+\DoxyCodeLine{00701\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00702\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ maxLikelihood=likelihood;}
+\DoxyCodeLine{00703\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ maxIndex=count;}
+\DoxyCodeLine{00704\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00705\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00706\ \ \ \ \ }
+\DoxyCodeLine{00707\ \ \ \ \ }
+\DoxyCodeLine{00708\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(maxIndex!=-\/1)}
+\DoxyCodeLine{00709\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00710\ \ \ \ \ \ \ \ \ \ \ \ \ maxX=\_particles.at<\textcolor{keywordtype}{float}>(0,\ maxIndex);}
+\DoxyCodeLine{00711\ \ \ \ \ \ \ \ \ \ \ \ \ maxY=\_particles.at<\textcolor{keywordtype}{float}>(1,\ maxIndex);}
+\DoxyCodeLine{00712\ \ \ \ \ \ \ \ \ \ \ \ \ maxZ=\_particles.at<\textcolor{keywordtype}{float}>(2,\ maxIndex);}
+\DoxyCodeLine{00713\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00714\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00715\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00716\ \ \ \ \ \ \ \ \ \ \ \ \ maxX=1;}
+\DoxyCodeLine{00717\ \ \ \ \ \ \ \ \ \ \ \ \ maxY=1;}
+\DoxyCodeLine{00718\ \ \ \ \ \ \ \ \ \ \ \ \ maxZ=1000;}
+\DoxyCodeLine{00719\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00720\ \ \ \ \ }
+\DoxyCodeLine{00721\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(maxLikelihood/exp((\textcolor{keywordtype}{float})20.0)>\_likelihoodThreshold)\ \textcolor{comment}{//normalizing\ likelihood}}
+\DoxyCodeLine{00722\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00723\ \ \ \ \ \ \ \ \ \ \ \_seeingObject=1;}
+\DoxyCodeLine{00724\ \ \ \ \ \ \ \ \ \ \ \_framesNotTracking=0;}
+\DoxyCodeLine{00725\ \ \ \ \ \ \ \ \ \ \ \_attentionOutput=\_attentionOutputMax;}
+\DoxyCodeLine{00726\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00727\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00728\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00729\ \ \ \ \ \ \ \ \ \ \ \_attentionOutput=\_attentionOutput*\_attentionOutputDecrease;\ \ \ \ }
+\DoxyCodeLine{00730\ \ \ \ \ \ \ \ \ \ \ \_seeingObject=0;}
+\DoxyCodeLine{00731\ \ \ \ \ \ \ \ \ \ \ \_framesNotTracking+=1;}
+\DoxyCodeLine{00732\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00733\ \ \ \ \ }
+\DoxyCodeLine{00734\ \ \ \ \ \ \ \ \ \textcolor{comment}{//******************************************************}}
+\DoxyCodeLine{00735\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ //send\ data\ to\ the\ plotter.\ COMMENTED\ FOR\ EFFICENCY}}
+\DoxyCodeLine{00736\ \ \ \ \ \ \ \ \ \textcolor{comment}{//******************************************************}}
+\DoxyCodeLine{00737\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ if(downsampler\ \%\ 3\ ==0)}}
+\DoxyCodeLine{00738\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \{}}
+\DoxyCodeLine{00739\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ //these\ values\ might\ be\ a\ mix\ of\ the\ ones\ before\ and\ after\ the\ resampling\ took\ place.\ ???\ WARNING}}
+\DoxyCodeLine{00740\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ Bottle\&\ particleOutput=\_outputParticlePort.prepare();}}
+\DoxyCodeLine{00741\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ particleOutput.clear();}}
+\DoxyCodeLine{00742\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ for(count=0;count<\_nParticles;count++)}}
+\DoxyCodeLine{00743\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{00744\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[0][count]));}}
+\DoxyCodeLine{00745\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[1][count]));}}
+\DoxyCodeLine{00746\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[2][count]));}}
+\DoxyCodeLine{00747\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[3][count]));}}
+\DoxyCodeLine{00748\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[4][count]));}}
+\DoxyCodeLine{00749\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[5][count]));}}
+\DoxyCodeLine{00750\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ particleOutput.addFloat64((double)(\_particles[6][count]));}}
+\DoxyCodeLine{00751\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{00752\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \_outputParticlePort.write();}}
+\DoxyCodeLine{00753\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ \}}}
+\DoxyCodeLine{00754\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \ downsampler+=1;}}
+\DoxyCodeLine{00755\ \ \ \ \ }
+\DoxyCodeLine{00756\ \ \ \ \ \ \ \ \ \textcolor{comment}{//If\ the\ likelihood\ has\ been\ under\ the\ threshold\ for\ 5\ frames,\ reinitialize\ the\ tracker.}}
+\DoxyCodeLine{00757\ \ \ \ \ \ \ \ \ \textcolor{comment}{//This\ just\ works\ for\ the\ sphere.}}
+\DoxyCodeLine{00758\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_framesNotTracking==5\ ||\ sumLikelihood==0.0)}
+\DoxyCodeLine{00759\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00760\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}**********************************************************************Reset\(\backslash\)n"{}};}
+\DoxyCodeLine{00761\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{float}\ mean,velocityStDev;}
+\DoxyCodeLine{00762\ \ \ \ \ \ \ \ \ \ \ \ \ velocityStDev=0;\ \textcolor{comment}{//warning\ ???\ !!!\ I'm\ setting\ parameters\ for\ the\ dynamic\ model\ here.}}
+\DoxyCodeLine{00763\ \ \ \ \ }
+\DoxyCodeLine{00764\ \ \ \ \ \ \ \ \ \ \ \ \ mean=(float)\_initialX;}
+\DoxyCodeLine{00765\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_particles1,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00766\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ Y}}
+\DoxyCodeLine{00767\ \ \ \ \ \ \ \ \ \ \ \ \ mean=(float)\_initialY;}
+\DoxyCodeLine{00768\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_particles2,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00769\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ Z}}
+\DoxyCodeLine{00770\ \ \ \ \ \ \ \ \ \ \ \ \ mean=(float)\_initialZ;}
+\DoxyCodeLine{00771\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_particles3,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00772\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ VX}}
+\DoxyCodeLine{00773\ \ \ \ \ \ \ \ \ \ \ \ \ mean=0;}
+\DoxyCodeLine{00774\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_particles4,\ cv::RNG::NORMAL,\ mean,\ velocityStDev);}
+\DoxyCodeLine{00775\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ VY}}
+\DoxyCodeLine{00776\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_particles5,\ cv::RNG::NORMAL,\ mean,\ velocityStDev);}
+\DoxyCodeLine{00777\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//initialize\ VZ}}
+\DoxyCodeLine{00778\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_particles6,\ cv::RNG::NORMAL,\ mean,\ velocityStDev);}
+\DoxyCodeLine{00779\ }
+\DoxyCodeLine{00780\ \ \ \ \ \ \ \ \ \ \ \ \ \_framesNotTracking=0;}
+\DoxyCodeLine{00781\ }
+\DoxyCodeLine{00782\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanX=weightedMeanY=weightedMeanZ=0.0;\ \ \ \ \textcolor{comment}{//\ UGO:\ they\ should\ be\ zeroed\ before\ accumulation}}
+\DoxyCodeLine{00783\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(count=0;count<\_nParticles;count++)}
+\DoxyCodeLine{00784\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00785\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanX+=\_particles.at<\textcolor{keywordtype}{float}>(0,\ count);}
+\DoxyCodeLine{00786\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanY+=\_particles.at<\textcolor{keywordtype}{float}>(1,\ count);}
+\DoxyCodeLine{00787\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanZ+=\_particles.at<\textcolor{keywordtype}{float}>(2,\ count);}
+\DoxyCodeLine{00788\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00789\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanX/=\_nParticles;}
+\DoxyCodeLine{00790\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanY/=\_nParticles;}
+\DoxyCodeLine{00791\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanZ/=\_nParticles;}
+\DoxyCodeLine{00792\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//this\ mean\ is\ not\ weighted\ as\ there\ is\ no\ weight\ to\ use:\ the\ particles\ have\ just\ been\ generated.}}
+\DoxyCodeLine{00793\ }
+\DoxyCodeLine{00794\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{00795\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//WRITE\ ESTIMATES\ TO\ THE\ SCREEN,\ FIRST\ PART}}
+\DoxyCodeLine{00796\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{00797\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//these\ are\ not\ really\ estimates,\ but...\ }}
+\DoxyCodeLine{00798\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<setw(8)<<\_frameCounter;}
+\DoxyCodeLine{00799\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<setiosflags(ios::fixed)<<setprecision(3)<<setw(8)<<weightedMeanX/1000;\ \textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00800\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setw(8)<<weightedMeanY/1000;\ \textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00801\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setiosflags(ios::fixed)<<setprecision(3)<<setw(8)<<weightedMeanZ/1000;\ \textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00802\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setiosflags(ios::fixed)<<setprecision(5)<<setw(8)<<maxLikelihood/exp((\textcolor{keywordtype}{float})20.0);\ \textcolor{comment}{//normalizing\ likelihood}}
+\DoxyCodeLine{00803\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setw(5)<<\_seeingObject;}
+\DoxyCodeLine{00804\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00805\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00806\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00807\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//*********************************************}}
+\DoxyCodeLine{00808\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//Compute\ the\ mean\ and\ normalize\ the\ likelihood}}
+\DoxyCodeLine{00809\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//*********************************************}}
+\DoxyCodeLine{00810\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanX=0.0;}
+\DoxyCodeLine{00811\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanY=0.0;}
+\DoxyCodeLine{00812\ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanZ=0.0;}
+\DoxyCodeLine{00813\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(count=0;count<\_nParticles;count++)}
+\DoxyCodeLine{00814\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00815\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(6,\ count)\ =\ (\_particles.at<\textcolor{keywordtype}{float}>(6,\ count)/sumLikelihood);}
+\DoxyCodeLine{00816\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanX+=(float)(\_particles.at<\textcolor{keywordtype}{float}>(0,\ count)*\_particles.at<\textcolor{keywordtype}{float}>(6,\ count));}
+\DoxyCodeLine{00817\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanY+=(float)(\_particles.at<\textcolor{keywordtype}{float}>(1,\ count)*\_particles.at<\textcolor{keywordtype}{float}>(6,\ count));}
+\DoxyCodeLine{00818\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ weightedMeanZ+=(float)(\_particles.at<\textcolor{keywordtype}{float}>(2,\ count)*\_particles.at<\textcolor{keywordtype}{float}>(6,\ count));}
+\DoxyCodeLine{00819\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00820\ }
+\DoxyCodeLine{00821\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{00822\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//WRITE\ ESTIMATES\ TO\ THE\ SCREEN,\ FIRST\ PART}}
+\DoxyCodeLine{00823\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{00824\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[37;1m"{}<<setw(8)<<\_frameCounter;}}
+\DoxyCodeLine{00825\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \(\backslash\)033[32;1m"{}<<setiosflags(ios::fixed)<<setprecision(3)<<setw(8)<<weightedMeanX/1000;\ //millimeters\ to\ meters}}
+\DoxyCodeLine{00826\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ "{}<<setw(8)<<weightedMeanY/1000;\ //millimeters\ to\ meters}}
+\DoxyCodeLine{00827\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ "{}<<setiosflags(ios::fixed)<<setprecision(3)<<setw(8)<<weightedMeanZ/1000;\ //millimeters\ to\ meters}}
+\DoxyCodeLine{00828\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ \(\backslash\)033[37;1m"{}<<setiosflags(ios::fixed)<<setprecision(5)<<setw(8)<<maxLikelihood/exp((float)20.0);\ //normalizing\ likelihood}}
+\DoxyCodeLine{00829\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\ \ "{}<<setw(5)<<\_seeingObject;}}
+\DoxyCodeLine{00830\ }
+\DoxyCodeLine{00831\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<setw(8)<<\_frameCounter;}
+\DoxyCodeLine{00832\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<setiosflags(ios::fixed)<<setprecision(3)<<setw(8)<<weightedMeanX/1000;\ \textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00833\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setw(8)<<weightedMeanY/1000;\ \textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00834\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setiosflags(ios::fixed)<<setprecision(3)<<setw(8)<<weightedMeanZ/1000;\ \textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00835\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setiosflags(ios::fixed)<<setprecision(5)<<setw(8)<<maxLikelihood/exp((\textcolor{keywordtype}{float})20.0);\ \textcolor{comment}{//normalizing\ likelihood}}
+\DoxyCodeLine{00836\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ "{}}<<setw(5)<<\_seeingObject;}
+\DoxyCodeLine{00837\ }
+\DoxyCodeLine{00838\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/martim}}
+\DoxyCodeLine{00839\ \ \ \ \ \ \ \ \ \ \ \ \ Bottle\ *particleInput\ =\ \_inputParticlePort.read(\textcolor{keyword}{false});}
+\DoxyCodeLine{00840\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (particleInput==NULL)}
+\DoxyCodeLine{00841\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_numParticlesReceived=0;}
+\DoxyCodeLine{00842\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00843\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_numParticlesReceived=(particleInput-\/>get(0)).asInt32();}
+\DoxyCodeLine{00844\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_numParticlesReceived\ >\ \_nParticles)}
+\DoxyCodeLine{00845\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00846\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_numParticlesReceived=0;}
+\DoxyCodeLine{00847\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}PROBLEM:\ Input\ particles\ are\ more\ than\ nParticles."{}});}
+\DoxyCodeLine{00848\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00849\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/end\ martim}}
+\DoxyCodeLine{00850\ }
+\DoxyCodeLine{00851\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//**********************}}
+\DoxyCodeLine{00852\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//RESAMPLE\ THE\ PARTICLES}}
+\DoxyCodeLine{00853\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//**********************}}
+\DoxyCodeLine{00854\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{int}\ minimum\_likelihood=10;\ \textcolor{comment}{//do\ not\ resample\ if\ maximum\ likelihood\ is\ lower\ than\ this.}}
+\DoxyCodeLine{00855\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//this\ is\ intended\ to\ prevent\ that\ the\ particles\ collapse\ on\ the\ origin\ when\ you\ start\ the\ tracker.}}
+\DoxyCodeLine{00856\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(maxLikelihood>minimum\_likelihood)}
+\DoxyCodeLine{00857\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00858\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//TODO\ non\ funziona\ ancora,\ credo:\ nelle\ particelle\ resamplate\ ci\ sono\ dei\ not-\/a-\/number.}}
+\DoxyCodeLine{00859\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//systematicR(\_particles1to6,\_particles7,\_newParticles);\ \ \ //SOMETHING'S\ WRONG\ HERE:\ sometimes\ the\ new\ particles\ look\ like\ being\ messed\ up\ ???\ !!!}}
+\DoxyCodeLine{00860\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ systematic\_resampling(\_particles1to6,\_particles7,\_newParticles,\_cumWeight);}
+\DoxyCodeLine{00861\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00862\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}\ \textcolor{comment}{//I\ can't\ apply\ a\ resampling\ with\ all\ weights\ equal\ to\ 0!}}
+\DoxyCodeLine{00863\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00864\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//TODO:CHECK\ that\ copying\ the\ whole\ thing\ creates\ no\ problems.}}
+\DoxyCodeLine{00865\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//I\ think\ I\ used\ to\ copy\ only\ 6\ lines\ to\ make\ it\ faster.}}
+\DoxyCodeLine{00866\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//ippsCopy\_32f(\&\_particles[0][0],\ \&\_newParticles[0][0],\ 6*\_nParticles);}}
+\DoxyCodeLine{00867\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.copyTo(\_newParticles);}
+\DoxyCodeLine{00868\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00869\ }
+\DoxyCodeLine{00870\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//the\ "{}good"{}\ particles\ now\ are\ in\ \_newParticles}}
+\DoxyCodeLine{00871\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//******************************************}}
+\DoxyCodeLine{00872\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//APPLY\ THE\ MOTION\ MODEL:\ 1.APPLY\ THE\ MATRIX}}
+\DoxyCodeLine{00873\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//******************************************}}
+\DoxyCodeLine{00874\ \ \ \ \ \ \ \ \ \ \ \ \ cv::gemm(\_A,\ \_newParticles,\ 1.0,\ cv::noArray(),\ 0.0,\ \_particles);}
+\DoxyCodeLine{00875\ }
+\DoxyCodeLine{00876\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//the\ "{}good"{}\ particles\ now\ are\ in\ \_particles}}
+\DoxyCodeLine{00877\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//********************************************************}}
+\DoxyCodeLine{00878\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//APPLY\ THE\ MOTION\ MODEL:\ 2.ADD\ THE\ EFFECT\ OF\ ACCELERATION}}
+\DoxyCodeLine{00879\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//********************************************************}}
+\DoxyCodeLine{00880\ \ \ \ \ \ \ \ \ \ \ \ \ mean\ =\ 0;\ \textcolor{comment}{//NEW}}
+\DoxyCodeLine{00881\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}Noise\ generation\ parameters:\ mean=\ "{}<<mean<<"{},\ accelStDev=\ "{}<<\_accelStDev<<endl;}}
+\DoxyCodeLine{00882\ }
+\DoxyCodeLine{00883\ \ \ \ \ \ \ \ \ \ \ \ \ rngState.fill(\_noise1,\ cv::RNG::NORMAL,\ mean,\ \_accelStDev);}
+\DoxyCodeLine{00884\ }
+\DoxyCodeLine{00885\ }
+\DoxyCodeLine{00886\ \ \ \ \ \ \ \ \ \ \ \ \ \_noise1.copyTo(\_noise2);}
+\DoxyCodeLine{00887\ \ \ \ \ \ \ \ \ \ \ \ \ \_noise1.convertTo(\_noise1,\ -\/1,\ 0.5);\textcolor{comment}{//influence\ on\ the\ position\ is\ half\ that\ on\ speed.}}
+\DoxyCodeLine{00888\ }
+\DoxyCodeLine{00889\ }
+\DoxyCodeLine{00890\ \ \ \ \ \ \ \ \ \ \ \ \ }
+\DoxyCodeLine{00891\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}First\ element\ of\ \_particles\ before\ addition\ of\ noise:\ "{}<<\_particles.at<float>(0,\ 0)<<endl;}}
+\DoxyCodeLine{00892\ \ \ \ \ \ \ \ \ \ \ \ \ cv::add(\_particles1to6,\ \_noise,\_particles1to6);\textcolor{comment}{//sum\ the\ influence\ of\ the\ noise\ to\ the\ previous\ status}}
+\DoxyCodeLine{00893\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}First\ element\ of\ \_particles\ after\ addition\ of\ noise:\ "{}<<\_particles.at<float>(0,\ 0)<<endl;}}
+\DoxyCodeLine{00894\ }
+\DoxyCodeLine{00895\ \ \ \ \ \ \ \ \ \textcolor{comment}{//-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/martim}}
+\DoxyCodeLine{00896\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ get\ particles\ from\ input}}
+\DoxyCodeLine{00897\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_numParticlesReceived\ >\ 0)\{}
+\DoxyCodeLine{00898\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{int}\ topdownParticles\ =\ \_nParticles\ -\/\ \_numParticlesReceived;}
+\DoxyCodeLine{00899\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(count=0\ ;\ count<\_numParticlesReceived\ ;\ count++)\{}
+\DoxyCodeLine{00900\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(0,\ topdownParticles+count)\ =\ (particleInput-\/>get(1+count*3+0)).asFloat64();}
+\DoxyCodeLine{00901\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(1,\ topdownParticles+count)\ =\ (particleInput-\/>get(1+count*3+1)).asFloat64();}
+\DoxyCodeLine{00902\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(2,\ topdownParticles+count)\ =\ (particleInput-\/>get(1+count*3+2)).asFloat64();}
+\DoxyCodeLine{00903\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(3,\ topdownParticles+count)\ =\ 0;}
+\DoxyCodeLine{00904\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(4,\ topdownParticles+count)\ =\ 0;}
+\DoxyCodeLine{00905\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(5,\ topdownParticles+count)\ =\ 0;}
+\DoxyCodeLine{00906\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \_particles.at<\textcolor{keywordtype}{float}>(6,\ topdownParticles+count)\ =\ 0.8;\ \textcolor{comment}{//??}}
+\DoxyCodeLine{00907\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00908\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//num\_bottomup\_objects=(particleInput-\/>get(1+count*3)).asInt32();}}
+\DoxyCodeLine{00909\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00910\ \ \ \ \ \ \ \ \ \textcolor{comment}{//-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/-\/end\ martim}}
+\DoxyCodeLine{00911\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00912\ }
+\DoxyCodeLine{00913\ \ \ \ \ \ \ \ \ \textcolor{comment}{//************************************}}
+\DoxyCodeLine{00914\ \ \ \ \ \ \ \ \ \textcolor{comment}{//DRAW\ THE\ SAMPLED\ POINTS\ ON\ THE\ IMAGE}}
+\DoxyCodeLine{00915\ \ \ \ \ \ \ \ \ \textcolor{comment}{//************************************}}
+\DoxyCodeLine{00916\ }
+\DoxyCodeLine{00917\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_circleVisualizationMode==0)}
+\DoxyCodeLine{00918\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00919\ \ \ \ \ \ \ \ \ \ \ \ \ drawSampledLinesPerspectiveYARP(\_model3dPointsMat,\ weightedMeanX,weightedMeanY,weightedMeanZ,\ \_yarpImage,\_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ 255,\ 255,\ 255,\ meanU,\ meanV);}
+\DoxyCodeLine{00920\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00921\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_circleVisualizationMode==1)}
+\DoxyCodeLine{00922\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00923\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_seeingObject)}
+\DoxyCodeLine{00924\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ drawContourPerspectiveYARP(\_visualization3dPointsMat,\ weightedMeanX,weightedMeanY,weightedMeanZ,\ \_yarpImage,\_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ 0,\ 255,\ 0,\ meanU,\ meanV);}
+\DoxyCodeLine{00925\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00926\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ drawContourPerspectiveYARP(\_visualization3dPointsMat,\ weightedMeanX,weightedMeanY,weightedMeanZ,\ \_yarpImage,\_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ 255,255,\ 0,\ meanU,\ meanV);}
+\DoxyCodeLine{00927\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00928\ }
+\DoxyCodeLine{00929\ \ \ \ \ \ \ \ \ \textcolor{comment}{//******************************************}}
+\DoxyCodeLine{00930\ \ \ \ \ \ \ \ \ \textcolor{comment}{//WRITE\ ESTIMATES\ TO\ THE\ SCREEN,\ SECOND\ PART}}
+\DoxyCodeLine{00931\ \ \ \ \ \ \ \ \ \textcolor{comment}{//******************************************}}
+\DoxyCodeLine{00932\ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}\(\backslash\)033[33;1m"{}<<setw(8)<<(int)meanU;}}
+\DoxyCodeLine{00933\ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<setw(5)<<(int)meanV<<"{}\(\backslash\)033[0m"{};}}
+\DoxyCodeLine{00934\ \ \ \ \ \ \ \ \ \textcolor{comment}{//if(\_firstFrame==false)}}
+\DoxyCodeLine{00935\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\{}}
+\DoxyCodeLine{00936\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ cout<<setw(5)<<"{}\(\backslash\)033[37;1m"{}<<setw(8)<<setiosflags(ios::fixed)<<setprecision(3)<<wholeCycle<<"{}\(\backslash\)033[0m"{}<<endl;\ \ \ \ \ \ }}
+\DoxyCodeLine{00937\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\}}}
+\DoxyCodeLine{00938\ \ \ \ \ \ \ \ \ \textcolor{comment}{//else}}
+\DoxyCodeLine{00939\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\{}}
+\DoxyCodeLine{00940\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ cout<<"{}\(\backslash\)033[37;1m\ \ \ -\/-\/-\/-\/-\/\(\backslash\)033[0m"{}<<endl;}}
+\DoxyCodeLine{00941\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ \ \ \ \_firstFrame=false;}}
+\DoxyCodeLine{00942\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\}}}
+\DoxyCodeLine{00943\ }
+\DoxyCodeLine{00944\ \ \ \ \ \ \ \ \ cout<<setw(8)<<(int)meanU;}
+\DoxyCodeLine{00945\ \ \ \ \ \ \ \ \ cout<<setw(5)<<(int)meanV;}
+\DoxyCodeLine{00946\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_firstFrame==\textcolor{keyword}{false})}
+\DoxyCodeLine{00947\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00948\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<setw(5)<<setw(8)<<setiosflags(ios::fixed)<<setprecision(3)<<wholeCycle<<endl;\ \ \ \ \ \ }
+\DoxyCodeLine{00949\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00950\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{00951\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00952\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\ \ \ -\/-\/-\/-\/-\/"{}}<<endl;}
+\DoxyCodeLine{00953\ \ \ \ \ \ \ \ \ \ \ \ \ \_firstFrame=\textcolor{keyword}{false};}
+\DoxyCodeLine{00954\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00955\ }
+\DoxyCodeLine{00956\ \ \ \ \ \ \ \ \ Bottle\&\ output=\_outputDataPort.prepare();}
+\DoxyCodeLine{00957\ \ \ \ \ \ \ \ \ output.clear();}
+\DoxyCodeLine{00958\ \ \ \ \ \ \ \ \ output.addFloat64(weightedMeanX/1000);\textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00959\ \ \ \ \ \ \ \ \ output.addFloat64(weightedMeanY/1000);\textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00960\ \ \ \ \ \ \ \ \ output.addFloat64(weightedMeanZ/1000);\textcolor{comment}{//millimeters\ to\ meters}}
+\DoxyCodeLine{00961\ \ \ \ \ \ \ \ \ output.addFloat64(maxLikelihood/exp((\textcolor{keywordtype}{float})20.0));\textcolor{comment}{//normalizing\ likelihood}}
+\DoxyCodeLine{00962\ \ \ \ \ \ \ \ \ output.addFloat64(meanU);}
+\DoxyCodeLine{00963\ \ \ \ \ \ \ \ \ output.addFloat64(meanV);}
+\DoxyCodeLine{00964\ \ \ \ \ \ \ \ \ output.addFloat64(\_seeingObject);}
+\DoxyCodeLine{00965\ }
+\DoxyCodeLine{00966\ \ \ \ \ \ \ \ \ \textcolor{comment}{//set\ the\ envelope\ for\ the\ output\ port}}
+\DoxyCodeLine{00967\ \ \ \ \ \ \ \ \ \_outputDataPort.setEnvelope(\_yarpTimestamp);}
+\DoxyCodeLine{00968\ }
+\DoxyCodeLine{00969\ \ \ \ \ \ \ \ \ \_outputDataPort.write();}
+\DoxyCodeLine{00970\ }
+\DoxyCodeLine{00971\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (\_seeingObject\ \&\&\ supplyUVdata)}
+\DoxyCodeLine{00972\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00973\ \ \ \ \ \ \ \ \ \ \ \ \ Bottle\&\ outputUV=\_outputUVDataPort.prepare();}
+\DoxyCodeLine{00974\ }
+\DoxyCodeLine{00975\ \ \ \ \ \ \ \ \ \ \ \ \ outputUV.clear();}
+\DoxyCodeLine{00976\ \ \ \ \ \ \ \ \ \ \ \ \ outputUV.addFloat64(meanU);}
+\DoxyCodeLine{00977\ \ \ \ \ \ \ \ \ \ \ \ \ outputUV.addFloat64(meanV);}
+\DoxyCodeLine{00978\ }
+\DoxyCodeLine{00979\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//set\ the\ envelope\ for\ the\ output\ port}}
+\DoxyCodeLine{00980\ \ \ \ \ \ \ \ \ \ \ \ \ \_outputUVDataPort.setEnvelope(\_yarpTimestamp);}
+\DoxyCodeLine{00981\ \ \ \ \ \ \ \ \ \ \ \ \ \_outputUVDataPort.write();}
+\DoxyCodeLine{00982\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00983\ }
+\DoxyCodeLine{00984\ \ \ \ \ \ \ \ \ Vector\&\ tempVector=\_outputAttentionPort.prepare();}
+\DoxyCodeLine{00985\ \ \ \ \ \ \ \ \ tempVector.resize(5);}
+\DoxyCodeLine{00986\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(maxLikelihood>\_likelihoodThreshold)}
+\DoxyCodeLine{00987\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00988\ \ \ \ \ \ \ \ \ \ \ \ \ tempVector(0)\ =\ (meanU-\/\_rawImage.cols/2)/(\_rawImage.cols/2)/1.5;\ \textcolor{comment}{//X=(U-\/width/2)\ /\ width}}
+\DoxyCodeLine{00989\ \ \ \ \ \ \ \ \ \ \ \ \ tempVector(1)\ =\ (meanV-\/\_rawImage.rows/2)/(\_rawImage.rows/2)/1.5;\textcolor{comment}{//Y=\ -\/(V-\/height/2)\ /\ height}}
+\DoxyCodeLine{00990\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//\_lastU=meanU;\ I\ just\ keep\ it\ to\ the\ center\ of\ the\ image,\ for\ now.}}
+\DoxyCodeLine{00991\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//\_lastV=meanV;I\ just\ keep\ it\ to\ the\ center\ of\ the\ image,\ for\ now.}}
+\DoxyCodeLine{00992\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00993\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}\ \textcolor{comment}{//keep\ sending\ the\ old\ value,\ when\ likelihood\ is\ under\ threshold}}
+\DoxyCodeLine{00994\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{00995\ \ \ \ \ \ \ \ \ \ \ \ \ tempVector(0)\ =\ ((\_lastU-\/\_rawImage.cols/2)/(\_rawImage.cols/2));\ \textcolor{comment}{//X=(U-\/width/2)\ /\ width}}
+\DoxyCodeLine{00996\ \ \ \ \ \ \ \ \ \ \ \ \ tempVector(1)\ =\ ((\_lastV-\/\_rawImage.rows/2)/(\_rawImage.rows/2));\textcolor{comment}{//Y=\ -\/(V-\/height/2)\ /\ height}}
+\DoxyCodeLine{00997\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00998\ }
+\DoxyCodeLine{00999\ \ \ \ \ \ \ \ \ tempVector(2)\ =\ 0;}
+\DoxyCodeLine{01000\ \ \ \ \ \ \ \ \ tempVector(3)\ =\ 0;}
+\DoxyCodeLine{01001\ \ \ \ \ \ \ \ \ tempVector(4)\ =\ \_attentionOutput;}
+\DoxyCodeLine{01002\ }
+\DoxyCodeLine{01003\ \ \ \ \ \ \ \ \ \textcolor{comment}{//set\ the\ envelope\ for\ the\ output\ port}}
+\DoxyCodeLine{01004\ \ \ \ \ \ \ \ \ \_outputAttentionPort.setEnvelope(\_yarpTimestamp);}
+\DoxyCodeLine{01005\ \ \ \ \ \ \ \ \ \_outputAttentionPort.write();}
+\DoxyCodeLine{01006\ }
+\DoxyCodeLine{01007\ \ \ \ \ \ \ \ \ \textcolor{comment}{//************************************}}
+\DoxyCodeLine{01008\ \ \ \ \ \ \ \ \ \textcolor{comment}{//Write\ the\ elaborated\ image\ to\ a\ file}}
+\DoxyCodeLine{01009\ \ \ \ \ \ \ \ \ \textcolor{comment}{//************************************}}
+\DoxyCodeLine{01010\ \ \ \ \ \ \ \ \ \textcolor{comment}{//I\ should\ use\ the\ output\ video\ port,\ instead.}}
+\DoxyCodeLine{01011\ \ \ \ \ \ \ \ \ \textcolor{comment}{//write\ image\ to\ file,\ openCV.}}
+\DoxyCodeLine{01012\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_saveImagesWithOpencv)}
+\DoxyCodeLine{01013\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01014\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_frameCounter<1000)\ out\ <<\ 0;}
+\DoxyCodeLine{01015\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_frameCounter<100)\ out\ <<\ 0;}
+\DoxyCodeLine{01016\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_frameCounter<10)\ out\ <<\ 0;}
+\DoxyCodeLine{01017\ \ \ \ \ \ \ \ \ \ \ \ \ out\ <<\ \_frameCounter;}
+\DoxyCodeLine{01018\ \ \ \ \ \ \ \ \ \ \ \ \ outputFileName=\_saveImagesWithOpencvDir+out.str()+\textcolor{stringliteral}{"{}.jpeg"{}};}
+\DoxyCodeLine{01019\ \ \ \ \ \ \ \ \ \ \ \ \ toCvMat(*\_yarpImage).copyTo(\_rawImage);}
+\DoxyCodeLine{01020\ \ \ \ \ \ \ \ \ \ \ \ \ cv::imwrite(outputFileName,\ \_rawImage);}
+\DoxyCodeLine{01021\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01022\ }
+\DoxyCodeLine{01023\ \ \ \ \ \ \ \ \ \textcolor{comment}{//write\ the\ elaborated\ image\ on\ the\ output\ port.}}
+\DoxyCodeLine{01024\ \ \ \ \ \ \ \ \ cv::Mat\ tmpMat=toCvMat(*\_yarpImage);}
+\DoxyCodeLine{01025\ \ \ \ \ \ \ \ \ cv::cvtColor(tmpMat,\ tmpMat,\ cv::COLOR\_BGR2RGB);}
+\DoxyCodeLine{01026\ \ \ \ \ \ \ \ \ \_outputVideoPort.prepare()\ =\ fromCvMat<PixelRgb>(tmpMat);}
+\DoxyCodeLine{01027\ }
+\DoxyCodeLine{01028\ \ \ \ \ \ \ \ \ \textcolor{comment}{//set\ the\ envelope\ for\ the\ output\ port}}
+\DoxyCodeLine{01029\ \ \ \ \ \ \ \ \ \_outputVideoPort.setEnvelope(\_yarpTimestamp);}
+\DoxyCodeLine{01030\ \ \ \ \ \ \ \ \ \_outputVideoPort.write();}
+\DoxyCodeLine{01031\ }
+\DoxyCodeLine{01032\ \ \ \ \ \ \ \ \ \_frameCounter++;}
+\DoxyCodeLine{01033\ }
+\DoxyCodeLine{01034\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*******************}}
+\DoxyCodeLine{01035\ \ \ \ \ \ \ \ \ \textcolor{comment}{//acquire\ a\ new\ image}}
+\DoxyCodeLine{01036\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*******************}}
+\DoxyCodeLine{01037\ \ \ \ \ \ \ \ \ \_yarpImage\ =\ \_inputVideoPort.read();\ \textcolor{comment}{//read\ one\ image\ from\ the\ buffer.}}
+\DoxyCodeLine{01038\ \ \ \ \ \ \ \ \ \_inputVideoPort.getEnvelope(\_yarpTimestamp);}
+\DoxyCodeLine{01039\ }
+\DoxyCodeLine{01040\ \ \ \ \ \ \ \ \ toCvMat(*\_yarpImage).copyTo(\_rawImage);}
+\DoxyCodeLine{01041\ }
+\DoxyCodeLine{01042\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*************************************}}
+\DoxyCodeLine{01043\ \ \ \ \ \ \ \ \ \textcolor{comment}{//transform\ the\ image\ in\ the\ YUV\ format}}
+\DoxyCodeLine{01044\ \ \ \ \ \ \ \ \ \textcolor{comment}{//*************************************}}
+\DoxyCodeLine{01045\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_colorTransfPolicy==0)}
+\DoxyCodeLine{01046\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01047\ \ \ \ \ \ \ \ \ \ \ \ \ rgbToYuvBinMatLut(\_rawImage,\_transformedImage,\_lut);}
+\DoxyCodeLine{01048\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01049\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ else\ do\ nothing}}
+\DoxyCodeLine{01050\ \ \ \ \ \}}
+\DoxyCodeLine{01051\ \ \ \ \ \textcolor{comment}{//if\ initialization\ has\ not\ finished,\ do\ nothing.}}
+\DoxyCodeLine{01052\ }
+\DoxyCodeLine{01053\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};\ \textcolor{comment}{//continue:\ in\ this\ case\ it\ means\ everything\ is\ fine.}}
+\DoxyCodeLine{01054\ \}}
+\DoxyCodeLine{01055\ }
+\DoxyCodeLine{01056\ \textcolor{keywordtype}{double}\ PF3DTracker::getPeriod()}
+\DoxyCodeLine{01057\ \{}
+\DoxyCodeLine{01058\ \ \ \ \ \textcolor{keywordflow}{return}\ 0.0;\ \textcolor{comment}{//\ sync\ with\ incoming\ data}}
+\DoxyCodeLine{01059\ \}}
+\DoxyCodeLine{01060\ }
+\DoxyCodeLine{01061\ \textcolor{keywordtype}{void}\ PF3DTracker::drawSampledLinesPerspectiveYARP(cv::Mat\&\ model3dPointsMat,\ \textcolor{keywordtype}{float}\ x,\ \textcolor{keywordtype}{float}\ y,\ \textcolor{keywordtype}{float}\ z,\ ImageOf<PixelRgb>\ *image,\textcolor{keywordtype}{float}\ \_perspectiveFx,\textcolor{keywordtype}{float}\ \ \_perspectiveFy\ ,\textcolor{keywordtype}{float}\ \_perspectiveCx,\textcolor{keywordtype}{float}\ \ \_perspectiveCy\ ,\textcolor{keywordtype}{int}\ R,\ \textcolor{keywordtype}{int}\ G,\ \textcolor{keywordtype}{int}\ B,\ \textcolor{keywordtype}{float}\ \&meanU,\ \textcolor{keywordtype}{float}\ \&meanV)}
+\DoxyCodeLine{01062\ \{}
+\DoxyCodeLine{01063\ }
+\DoxyCodeLine{01064\ \ \ \ \ \textcolor{keywordtype}{bool}\ failure;}
+\DoxyCodeLine{01065\ \ \ \ \ \textcolor{comment}{//cv::Mat\ uv.create(2,2*nPixels,CV\_32FC1);}}
+\DoxyCodeLine{01066\ }
+\DoxyCodeLine{01067\ \ \ \ \ \textcolor{comment}{//create\ a\ copy\ of\ the\ 3D\ original\ points.}}
+\DoxyCodeLine{01068\ \ \ \ \ model3dPointsMat.copyTo(\_drawingMat);}
+\DoxyCodeLine{01069\ }
+\DoxyCodeLine{01070\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01071\ \ \ \ \ \textcolor{comment}{//ROTOTRANSLATE\ THE\ 3D\ POINTS.}}
+\DoxyCodeLine{01072\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01073\ \ \ \ \ failure=place3dPointsPerspective(\_drawingMat,x,y,z);}
+\DoxyCodeLine{01074\ \ \ \ \ \textcolor{comment}{//cout<<"{}rototraslated\ points:\(\backslash\)n"{};}}
+\DoxyCodeLine{01075\ \ \ \ \ \textcolor{comment}{//printMatrix(\&model3dPointsDuplicate[0][0],2*nPixels,3);}}
+\DoxyCodeLine{01076\ }
+\DoxyCodeLine{01077\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01078\ \ \ \ \ \textcolor{comment}{//PROJECT\ 3D\ POINTS\ TO\ 2D}}
+\DoxyCodeLine{01079\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01080\ \ \ \ \ failure=\ perspective\_projection(\_drawingMat,\ \_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ \_uv)!=0;}
+\DoxyCodeLine{01081\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{01082\ \ \ \ \ \{}
+\DoxyCodeLine{01083\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ projecting\ the\ points."{}});}
+\DoxyCodeLine{01084\ \ \ \ \ \}}
+\DoxyCodeLine{01085\ }
+\DoxyCodeLine{01086\ \ \ \ \ \textcolor{comment}{//DRAW\ \ \ \ }}
+\DoxyCodeLine{01087\ \ \ \ \ \textcolor{keywordtype}{int}\ conta,uPosition,vPosition;}
+\DoxyCodeLine{01088\ \ \ \ \ meanU=0;}
+\DoxyCodeLine{01089\ \ \ \ \ meanV=0;}
+\DoxyCodeLine{01090\ \ \ \ \ \textcolor{keywordflow}{for}(conta=0;conta<nPixels;conta++)}
+\DoxyCodeLine{01091\ \ \ \ \ \{}
+\DoxyCodeLine{01092\ \ \ \ \ \ \ \ \ meanU=meanU+\_uv.at<\textcolor{keywordtype}{float}>(0,\ conta);}
+\DoxyCodeLine{01093\ \ \ \ \ \ \ \ \ meanV=meanV+\_uv.at<\textcolor{keywordtype}{float}>(1,\ conta);}
+\DoxyCodeLine{01094\ }
+\DoxyCodeLine{01095\ \ \ \ \ \ \ \ \ vPosition=\ (int)\_uv.at<\textcolor{keywordtype}{float}>(1,\ conta);}
+\DoxyCodeLine{01096\ \ \ \ \ \ \ \ \ uPosition=\ (int)\_uv.at<\textcolor{keywordtype}{float}>(0,\ conta);}
+\DoxyCodeLine{01097\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((uPosition<\_rawImage.cols)\&\&(uPosition>=0)\&\&(vPosition<\_rawImage.rows)\&\&(vPosition>=0))}
+\DoxyCodeLine{01098\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01099\ \ \ \ \ \ \ \ \ \ \ \ \ image-\/>pixel(uPosition,vPosition)=\ PixelRgb(B,G,R);}
+\DoxyCodeLine{01100\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01101\ \ \ \ \ \ \ \ \ vPosition=\ (int)\_uv.at<\textcolor{keywordtype}{float}>(1,\ conta+nPixels);}
+\DoxyCodeLine{01102\ \ \ \ \ \ \ \ \ uPosition=\ (int)\_uv.at<\textcolor{keywordtype}{float}>(0,\ conta+nPixels);}
+\DoxyCodeLine{01103\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((uPosition<\_rawImage.cols)\&\&(uPosition>=0)\&\&(vPosition<\_rawImage.rows)\&\&(vPosition>=0))}
+\DoxyCodeLine{01104\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01105\ \ \ \ \ \ \ \ \ \ \ \ \ image-\/>pixel(uPosition,vPosition)=\ PixelRgb(B,G,R);}
+\DoxyCodeLine{01106\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01107\ }
+\DoxyCodeLine{01108\ \ \ \ \ \}}
+\DoxyCodeLine{01109\ }
+\DoxyCodeLine{01110\ \ \ \ \ meanU=floor(meanU/nPixels);}
+\DoxyCodeLine{01111\ \ \ \ \ meanV=floor(meanV/nPixels);}
+\DoxyCodeLine{01112\ \ \ \ \ \textcolor{keywordflow}{if}((meanU<\_rawImage.cols)\&\&(meanU>=0)\&\&(meanV<\_rawImage.rows)\&\&(meanV>=0))}
+\DoxyCodeLine{01113\ \ \ \ \ \{}
+\DoxyCodeLine{01114\ \ \ \ \ \ \ \ \ image-\/>pixel((\textcolor{keywordtype}{int})meanU,(\textcolor{keywordtype}{int})meanV)=\ PixelRgb(B,G,R);}
+\DoxyCodeLine{01115\ \ \ \ \ \}}
+\DoxyCodeLine{01116\ }
+\DoxyCodeLine{01117\ \}}
+\DoxyCodeLine{01118\ }
+\DoxyCodeLine{01119\ \textcolor{keywordtype}{void}\ PF3DTracker::drawContourPerspectiveYARP(cv::Mat\&\ model3dPointsMat,\textcolor{keywordtype}{float}\ x,\ \textcolor{keywordtype}{float}\ y,\ \textcolor{keywordtype}{float}\ z,\ ImageOf<PixelRgb>\ *image,\textcolor{keywordtype}{float}\ \_perspectiveFx,\textcolor{keywordtype}{float}\ \ \_perspectiveFy\ ,\textcolor{keywordtype}{float}\ \_perspectiveCx,\textcolor{keywordtype}{float}\ \ \_perspectiveCy\ ,\textcolor{keywordtype}{int}\ R,\ \textcolor{keywordtype}{int}\ G,\ \textcolor{keywordtype}{int}\ B,\ \textcolor{keywordtype}{float}\ \&meanU,\ \textcolor{keywordtype}{float}\ \&meanV)}
+\DoxyCodeLine{01120\ \{}
+\DoxyCodeLine{01121\ }
+\DoxyCodeLine{01122\ \ \ \ \ \textcolor{keywordtype}{bool}\ failure;}
+\DoxyCodeLine{01123\ \ \ \ \ \textcolor{comment}{//cv::Mat\ uv.create(2,2*nPixels,CV\_32FC1);}}
+\DoxyCodeLine{01124\ }
+\DoxyCodeLine{01125\ \ \ \ \ \textcolor{comment}{//create\ a\ copy\ of\ the\ 3D\ original\ points.}}
+\DoxyCodeLine{01126\ \ \ \ \ model3dPointsMat.copyTo(\_drawingMat);}
+\DoxyCodeLine{01127\ }
+\DoxyCodeLine{01128\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01129\ \ \ \ \ \textcolor{comment}{//ROTOTRANSLATE\ THE\ 3D\ POINTS.}}
+\DoxyCodeLine{01130\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01131\ \ \ \ \ failure=place3dPointsPerspective(\_drawingMat,x,y,z);}
+\DoxyCodeLine{01132\ \ \ \ \ \textcolor{comment}{//cout<<"{}rototraslated\ points:\(\backslash\)n"{};}}
+\DoxyCodeLine{01133\ \ \ \ \ \textcolor{comment}{//printMatrix(\&model3dPointsDuplicate[0][0],2*nPixels,3);}}
+\DoxyCodeLine{01134\ }
+\DoxyCodeLine{01135\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01136\ \ \ \ \ \textcolor{comment}{//PROJECT\ 3D\ POINTS\ TO\ 2D}}
+\DoxyCodeLine{01137\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01138\ \ \ \ \ failure=\ perspective\_projection(\_drawingMat,\ \_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ \_uv)!=0;}
+\DoxyCodeLine{01139\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{01140\ \ \ \ \ \{}
+\DoxyCodeLine{01141\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ projecting\ the\ points."{}});}
+\DoxyCodeLine{01142\ \ \ \ \ \}}
+\DoxyCodeLine{01143\ }
+\DoxyCodeLine{01144\ \ \ \ \ \textcolor{comment}{//****}}
+\DoxyCodeLine{01145\ \ \ \ \ \textcolor{comment}{//Draw}}
+\DoxyCodeLine{01146\ \ \ \ \ \textcolor{comment}{//****}}
+\DoxyCodeLine{01147\ \ \ \ \ \textcolor{keywordtype}{int}\ conta,cippa,lippa,uPosition,vPosition;}
+\DoxyCodeLine{01148\ \ \ \ \ meanU=0;}
+\DoxyCodeLine{01149\ \ \ \ \ meanV=0;}
+\DoxyCodeLine{01150\ \ \ \ \ \textcolor{keywordflow}{for}(conta=0;conta<nPixels;conta++)}
+\DoxyCodeLine{01151\ \ \ \ \ \{}
+\DoxyCodeLine{01152\ \ \ \ \ \ \ \ \ meanV=meanV+\_uv.at<\textcolor{keywordtype}{float}>(1,\ conta);}
+\DoxyCodeLine{01153\ \ \ \ \ \ \ \ \ meanU=meanU+\_uv.at<\textcolor{keywordtype}{float}>(0,\ conta);}
+\DoxyCodeLine{01154\ }
+\DoxyCodeLine{01155\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(lippa=-\/2;lippa<3;lippa++)}
+\DoxyCodeLine{01156\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(cippa=-\/2;cippa<3;cippa++)}
+\DoxyCodeLine{01157\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01158\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ vPosition=\ (int)(\_uv.at<\textcolor{keywordtype}{float}>(1,\ conta))+lippa-\/1;}
+\DoxyCodeLine{01159\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ uPosition=\ (int)(\_uv.at<\textcolor{keywordtype}{float}>(0,\ conta))+cippa-\/1;}
+\DoxyCodeLine{01160\ }
+\DoxyCodeLine{01161\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((uPosition<\_rawImage.cols)\&\&(uPosition>=0)\&\&(vPosition<\_rawImage.rows)\&\&(vPosition>=0))}
+\DoxyCodeLine{01162\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01163\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ image-\/>pixel(uPosition,vPosition)=\ PixelRgb(B,G,R);}
+\DoxyCodeLine{01164\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01165\ }
+\DoxyCodeLine{01166\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01167\ \ \ \ \ \}}
+\DoxyCodeLine{01168\ }
+\DoxyCodeLine{01169\ \ \ \ \ meanU=floor(meanU/nPixels);}
+\DoxyCodeLine{01170\ \ \ \ \ meanV=floor(meanV/nPixels);}
+\DoxyCodeLine{01171\ \ \ \ \ \textcolor{keywordflow}{if}((meanU<\_rawImage.cols)\&\&(meanU>=0)\&\&(meanV<\_rawImage.rows)\&\&(meanV>=0))}
+\DoxyCodeLine{01172\ \ \ \ \ \{}
+\DoxyCodeLine{01173\ \ \ \ \ \ \ \ \ image-\/>pixel((\textcolor{keywordtype}{int})meanU,(\textcolor{keywordtype}{int})meanV)=\ PixelRgb(B,G,R);}
+\DoxyCodeLine{01174\ \ \ \ \ \}}
+\DoxyCodeLine{01175\ }
+\DoxyCodeLine{01176\ \}}
+\DoxyCodeLine{01177\ }
+\DoxyCodeLine{01178\ \textcolor{keywordtype}{bool}\ PF3DTracker::computeTemplateHistogram(\textcolor{keywordtype}{string}\ imageFileName,\textcolor{keywordtype}{string}\ dataFileName)}
+\DoxyCodeLine{01179\ \{}
+\DoxyCodeLine{01180\ \ \ \ \ \textcolor{keywordtype}{int}\ u,v,a,b,c;}
+\DoxyCodeLine{01181\ \ \ \ \ \textcolor{keywordtype}{float}\ usedPoints=0;}
+\DoxyCodeLine{01182\ \ \ \ \ \textcolor{comment}{//float\ histogram[YBins][UBins][VBins];}}
+\DoxyCodeLine{01183\ \ \ \ \ \textcolor{comment}{//float*\ histogram;}}
+\DoxyCodeLine{01184\ \ \ \ \ \textcolor{comment}{//histogram\ =\ new\ float[YBins*UBins*VBins]}}
+\DoxyCodeLine{01185\ \ \ \ \ \textcolor{keywordtype}{int}\ dimensions;}
+\DoxyCodeLine{01186\ \ \ \ \ dimensions=3;}
+\DoxyCodeLine{01187\ \ \ \ \ \textcolor{keywordtype}{int}\ sizes[3]=\{YBins,UBins,VBins\};}
+\DoxyCodeLine{01188\ \ \ \ \ \textcolor{comment}{//create\ histogram\ and\ allocate\ memory\ for\ it.}}
+\DoxyCodeLine{01189\ \ \ \ \ cv::Mat\ histogram(dimensions,\ sizes,\ CV\_32FC1);}
+\DoxyCodeLine{01190\ \ \ \ \ \textcolor{keywordflow}{if}(histogram.empty())}
+\DoxyCodeLine{01191\ \ \ \ \ \{}
+\DoxyCodeLine{01192\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}computeTemplateHistogram:\ I\ wasn\(\backslash\)'t\ able\ to\ allocate\ memory\ for\ histogram."{}});}
+\DoxyCodeLine{01193\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};\ \textcolor{comment}{//if\ I\ can't\ do\ it,\ I\ just\ quit\ the\ program.}}
+\DoxyCodeLine{01194\ \ \ \ \ \}}
+\DoxyCodeLine{01195\ \ \ \ \ \textcolor{comment}{//set\ content\ of\ the\ matrix\ to\ zero.}}
+\DoxyCodeLine{01196\ \ \ \ \ histogram.setTo(0);}
+\DoxyCodeLine{01197\ \ \ \ \ \textcolor{comment}{//load\ the\ image}}
+\DoxyCodeLine{01198\ \ \ \ \ \textcolor{keyword}{auto}\ rawImage\ =\ cv::imread(imageFileName);}
+\DoxyCodeLine{01199\ \ \ \ \ \textcolor{keywordflow}{if}(\ !\ rawImage.data)\ \textcolor{comment}{//load\ the\ image\ from\ file.}}
+\DoxyCodeLine{01200\ \ \ \ \ \{}
+\DoxyCodeLine{01201\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ wasn't\ able\ to\ open\ the\ image\ file!"{}});}
+\DoxyCodeLine{01202\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};\ \textcolor{comment}{//if\ I\ can't\ do\ it,\ I\ just\ quit\ the\ program.}}
+\DoxyCodeLine{01203\ \ \ \ \ \}}
+\DoxyCodeLine{01204\ \ \ \ \ cv::Mat\ transformedImage(rawImage.rows,\ rawImage.cols,\ CV\_8UC3);}
+\DoxyCodeLine{01205\ }
+\DoxyCodeLine{01206\ }
+\DoxyCodeLine{01207\ \ \ \ \ \textcolor{comment}{//allocate\ space\ for\ the\ transformed\ image}}
+\DoxyCodeLine{01208\ }
+\DoxyCodeLine{01209\ \ \ \ \ \textcolor{comment}{//transform\ the\ image\ in\ the\ YUV\ format}}
+\DoxyCodeLine{01210\ \ \ \ \ rgbToYuvBinMatLut(rawImage,transformedImage,\_lut);}
+\DoxyCodeLine{01211\ \ \ \ \ }
+\DoxyCodeLine{01212\ \ \ \ \ \textcolor{comment}{//count\ the\ frequencies\ of\ colour\ bins,\ build\ the\ histogram.}}
+\DoxyCodeLine{01213\ \ \ \ \ \textcolor{keywordflow}{for}(v=0;v<rawImage.rows;v++)}
+\DoxyCodeLine{01214\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(u=0;u<rawImage.cols;u++)}
+\DoxyCodeLine{01215\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01216\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//discard\ white\ pixels\ [255,255,255].}}
+\DoxyCodeLine{01217\ }
+\DoxyCodeLine{01218\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(!(}
+\DoxyCodeLine{01219\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ (((uchar*)(rawImage.data\ +\ rawImage.step*v))[u*3+0])==255\ \&\&\ (((uchar*)(rawImage.data\ +\ rawImage.step*v))[u*3+1])==255\ \&\&\ (((uchar*)(rawImage.data\ +\ rawImage.step*v))[u*3+2])==255)}
+\DoxyCodeLine{01220\ }
+\DoxyCodeLine{01221\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ )}
+\DoxyCodeLine{01222\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01223\ }
+\DoxyCodeLine{01224\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ a=(((uchar*)(transformedImage.data\ +\ transformedImage.step*v))[u*3+0]);\textcolor{comment}{//Y\ bin}}
+\DoxyCodeLine{01225\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ b=(((uchar*)(transformedImage.data\ +\ transformedImage.step*v))[u*3+1]);\textcolor{comment}{//U\ bin}}
+\DoxyCodeLine{01226\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ c=(((uchar*)(transformedImage.data\ +\ transformedImage.step*v))[u*3+2]);\textcolor{comment}{//V\ bin}}
+\DoxyCodeLine{01227\ }
+\DoxyCodeLine{01228\ }
+\DoxyCodeLine{01229\ }
+\DoxyCodeLine{01230\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ histogram.at<\textcolor{keywordtype}{float}>(a,\ b,\ c)\ +=1;}
+\DoxyCodeLine{01231\ }
+\DoxyCodeLine{01232\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//initial\ pointer\ +\ Y*UBINS*VBINS*histogram-\/>step\ +\ U*VBINS*histogram-\/>step\ +\ V*histogram-\/>step.\ RIGHT?}}
+\DoxyCodeLine{01233\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//histogram[(yuvBinsImage[u][v][0])*UBins*VBins\ +\ (yuvBinsImage[u][v][1])*VBins\ +\ \ (yuvBinsImage[u][v][2])\ ]+=1;\ //increment\ the\ correct\ bin\ counter.}}
+\DoxyCodeLine{01234\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ usedPoints+=1;}
+\DoxyCodeLine{01235\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01236\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01237\ }
+\DoxyCodeLine{01238\ \ \ \ \ \textcolor{comment}{//normalize}}
+\DoxyCodeLine{01239\ \ \ \ \ \textcolor{keywordflow}{if}(usedPoints>0)\ \ }
+\DoxyCodeLine{01240\ \ \ \ \ \{}
+\DoxyCodeLine{01241\ \ \ \ \ \ \ \ \ \textcolor{comment}{//histogram=histogram/usedPoints}}
+\DoxyCodeLine{01242\ \ \ \ \ \ \ \ \ histogram.convertTo(histogram,\ -\/1,\ 1/usedPoints);}
+\DoxyCodeLine{01243\ \ \ \ \ \}}
+\DoxyCodeLine{01244\ }
+\DoxyCodeLine{01245\ \ \ \ \ \textcolor{comment}{//write\ the\ computed\ histogram\ to\ a\ file.}}
+\DoxyCodeLine{01246\ \ \ \ \ ofstream\ fout(dataFileName.c\_str());\textcolor{comment}{//open\ file}}
+\DoxyCodeLine{01247\ \ \ \ \ \textcolor{keywordflow}{if}(!fout)\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//confirm\ file\ opened}}
+\DoxyCodeLine{01248\ \ \ \ \ \{}
+\DoxyCodeLine{01249\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}computeTemplateHistogram:\ unable\ to\ open\ the\ csv\ file\ to\ store\ the\ histogram."{}});}
+\DoxyCodeLine{01250\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{01251\ \ \ \ \ \}}
+\DoxyCodeLine{01252\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{01253\ \ \ \ \ \{}
+\DoxyCodeLine{01254\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(a=0;a<YBins;a++)}
+\DoxyCodeLine{01255\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01256\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(b=0;b<UBins;b++)}
+\DoxyCodeLine{01257\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01258\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c=0;c<VBins;c++)}
+\DoxyCodeLine{01259\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01260\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ fout<<histogram.at<\textcolor{keywordtype}{float}>(a,\ b,\ c)<<endl;}
+\DoxyCodeLine{01261\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01262\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01263\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01264\ \ \ \ \ \ \ \ \ fout.close();}
+\DoxyCodeLine{01265\ \ \ \ \ \}}
+\DoxyCodeLine{01266\ }
+\DoxyCodeLine{01267\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01268\ }
+\DoxyCodeLine{01269\ \}}
+\DoxyCodeLine{01270\ }
+\DoxyCodeLine{01271\ \textcolor{keywordtype}{bool}\ PF3DTracker::readModelHistogram(cv::Mat\&\ histogram,\textcolor{keyword}{const}\ \textcolor{keywordtype}{char}\ fileName[])}
+\DoxyCodeLine{01272\ \{}
+\DoxyCodeLine{01273\ \ \ \ \ \textcolor{keywordtype}{int}\ c1,c2,c3;}
+\DoxyCodeLine{01274\ \ \ \ \ \textcolor{keywordtype}{char}\ line[15];}
+\DoxyCodeLine{01275\ }
+\DoxyCodeLine{01276\ \ \ \ \ ifstream\ fin(fileName);\ \textcolor{comment}{//open\ file}}
+\DoxyCodeLine{01277\ \ \ \ \ \textcolor{keywordflow}{if}(!fin)\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//confirm\ file\ opened}}
+\DoxyCodeLine{01278\ \ \ \ \ \{}
+\DoxyCodeLine{01279\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}unable\ to\ open\ the\ csv\ histogram\ file."{}});}
+\DoxyCodeLine{01280\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{01281\ \ \ \ \ \}}
+\DoxyCodeLine{01282\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{01283\ \ \ \ \ \{}
+\DoxyCodeLine{01284\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c1=0;c1<YBins;c1++)\ }
+\DoxyCodeLine{01285\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c2=0;c2<UBins;c2++)\ }
+\DoxyCodeLine{01286\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c3=0;c3<VBins;c3++)\ }
+\DoxyCodeLine{01287\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01288\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ fin.getline(line,\ 14);}
+\DoxyCodeLine{01289\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ histogram.at<\textcolor{keywordtype}{float}>(c1,\ c2,\ c3)=(\textcolor{keywordtype}{float})atof(line);}
+\DoxyCodeLine{01290\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}\ \ \ }
+\DoxyCodeLine{01291\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01292\ \ \ \ \ \}}
+\DoxyCodeLine{01293\ \}}
+\DoxyCodeLine{01294\ }
+\DoxyCodeLine{01295\ \textcolor{keywordtype}{bool}\ PF3DTracker::readInitialmodel3dPoints(cv::Mat\&\ points,\ \textcolor{keywordtype}{string}\ fileName)}
+\DoxyCodeLine{01296\ \{}
+\DoxyCodeLine{01297\ \ \ \ \ \textcolor{keywordtype}{int}\ c1,c2;}
+\DoxyCodeLine{01298\ \ \ \ \ \textcolor{keywordtype}{char}\ line[15];}
+\DoxyCodeLine{01299\ \ \ \ \ \ \ \ \ \ \ \ \ }
+\DoxyCodeLine{01300\ \ \ \ \ ifstream\ fin(fileName.c\_str());\ \textcolor{comment}{//open\ file}}
+\DoxyCodeLine{01301\ \ \ \ \ \textcolor{keywordflow}{if}(!fin)\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//confirm\ file\ opened}}
+\DoxyCodeLine{01302\ \ \ \ \ \{}
+\DoxyCodeLine{01303\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}unable\ to\ open\ the\ the\ 3D\ model\ file."{}});}
+\DoxyCodeLine{01304\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{01305\ \ \ \ \ \}}
+\DoxyCodeLine{01306\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{01307\ \ \ \ \ \{}
+\DoxyCodeLine{01308\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c1=0;c1<3;c1++)\ }
+\DoxyCodeLine{01309\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c2=0;c2<2*nPixels;c2++)\ }
+\DoxyCodeLine{01310\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01311\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ fin.getline(line,\ 14);}
+\DoxyCodeLine{01312\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ points.at<\textcolor{keywordtype}{float}>(c1,\ c2)=(\textcolor{keywordtype}{float})atof(line);}
+\DoxyCodeLine{01313\ \ \ \ \ \ \ \ \ \ \ \ \ \}\ \ \ }
+\DoxyCodeLine{01314\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01315\ \ \ \ \ \}}
+\DoxyCodeLine{01316\ \}}
+\DoxyCodeLine{01317\ }
+\DoxyCodeLine{01318\ \textcolor{keywordtype}{bool}\ PF3DTracker::readMotionModelMatrix(cv::Mat\&\ points,\ \textcolor{keywordtype}{string}\ fileName)}
+\DoxyCodeLine{01319\ \{}
+\DoxyCodeLine{01320\ \ \ \ \ \textcolor{keywordtype}{int}\ c1,c2;}
+\DoxyCodeLine{01321\ \ \ \ \ \textcolor{keywordtype}{char}\ line[15];}
+\DoxyCodeLine{01322\ \ \ \ \ \ \ \ \ \ \ \ \ }
+\DoxyCodeLine{01323\ \ \ \ \ ifstream\ fin(fileName.c\_str());\textcolor{comment}{//open\ file}}
+\DoxyCodeLine{01324\ \ \ \ \ \textcolor{keywordflow}{if}(!fin)\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//confirm\ file\ opened}}
+\DoxyCodeLine{01325\ \ \ \ \ \{}
+\DoxyCodeLine{01326\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}unable\ to\ open\ the\ motion\ model\ file."{}});}
+\DoxyCodeLine{01327\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{01328\ \ \ \ \ \}}
+\DoxyCodeLine{01329\ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{01330\ \ \ \ \ \{}
+\DoxyCodeLine{01331\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c1=0;c1<7;c1++)}
+\DoxyCodeLine{01332\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c2=0;c2<7;c2++)}
+\DoxyCodeLine{01333\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01334\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ fin.getline(line,\ 14);}
+\DoxyCodeLine{01335\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ points.at<\textcolor{keywordtype}{float}>(c1,\ c2)\ =\ atof(line);}
+\DoxyCodeLine{01336\ \ \ \ \ \ \ \ \ \ \ \ \ \}\ \ \ }
+\DoxyCodeLine{01337\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01338\ \ \ \ \ \}}
+\DoxyCodeLine{01339\ \}}
+\DoxyCodeLine{01340\ }
+\DoxyCodeLine{01341\ \textcolor{keywordtype}{bool}\ PF3DTracker::evaluateHypothesisPerspective(cv::Mat\&\ model3dPointsMat,\textcolor{keywordtype}{float}\ x,\ \textcolor{keywordtype}{float}\ y,\ \textcolor{keywordtype}{float}\ z,\ cv::Mat\&\ modelHistogramMat,\ cv::Mat\&\ transformedImage,\ \ \textcolor{keywordtype}{float}\ fx,\ \textcolor{keywordtype}{float}\ fy,\ \textcolor{keywordtype}{float}\ u0,\ \textcolor{keywordtype}{float}\ v0,\ \textcolor{keywordtype}{float}\ inside\_outside,\ \textcolor{keywordtype}{float}\ \&likelihood)}
+\DoxyCodeLine{01342\ \{}
+\DoxyCodeLine{01343\ }
+\DoxyCodeLine{01344\ \ \ \ \ \textcolor{keywordtype}{bool}\ failure;}
+\DoxyCodeLine{01345\ \ \ \ \ \textcolor{keywordtype}{float}\ usedOuterPoints,\ usedInnerPoints;}
+\DoxyCodeLine{01346\ }
+\DoxyCodeLine{01347\ \ \ \ \ \textcolor{comment}{//create\ a\ copy\ of\ the\ 3D\ original\ points.}}
+\DoxyCodeLine{01348\ \ \ \ \ model3dPointsMat.copyTo(\_drawingMat);}
+\DoxyCodeLine{01349\ }
+\DoxyCodeLine{01350\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01351\ \ \ \ \ \textcolor{comment}{//ROTOTRANSLATE\ THE\ 3D\ POINTS.}}
+\DoxyCodeLine{01352\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01353\ \ \ \ \ failure=place3dPointsPerspective(\_drawingMat,x,y,z);}
+\DoxyCodeLine{01354\ }
+\DoxyCodeLine{01355\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01356\ \ \ \ \ \textcolor{comment}{//PROJECT\ 3D\ POINTS\ TO\ 2D}}
+\DoxyCodeLine{01357\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01358\ \ \ \ \ failure=\ perspective\_projection(\_drawingMat,\ \_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ \_uv)!=0;}
+\DoxyCodeLine{01359\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{01360\ \ \ \ \ \{}
+\DoxyCodeLine{01361\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ projecting\ the\ points."{}});}
+\DoxyCodeLine{01362\ \ \ \ \ \}}
+\DoxyCodeLine{01363\ }
+\DoxyCodeLine{01364\ \ \ \ \ computeHistogram(\_uv,\ transformedImage,\ \ \_innerHistogramMat,\ usedInnerPoints,\ \_outerHistogramMat,\ usedOuterPoints);}
+\DoxyCodeLine{01365\ \ \ \ \ \textcolor{comment}{//if((usedInnerPoints<nPixels)||(usedOuterPoints<nPixels))}}
+\DoxyCodeLine{01366\ \ \ \ \ \textcolor{comment}{//\ \ \ \ likelihood=0;}}
+\DoxyCodeLine{01367\ \ \ \ \ \textcolor{comment}{//else}}
+\DoxyCodeLine{01368\ \ \ \ \ failure=calculateLikelihood(\_modelHistogramMat,\ \_innerHistogramMat,\_outerHistogramMat,\ inside\_outside,likelihood);}
+\DoxyCodeLine{01369\ }
+\DoxyCodeLine{01370\ \ \ \ \ likelihood=exp(20*likelihood);\ \textcolor{comment}{//no\ need\ to\ divide:\ I'm\ normalizing\ later.}}
+\DoxyCodeLine{01371\ }
+\DoxyCodeLine{01372\ \ \ \ \ \textcolor{comment}{//make\ hypotheses\ with\ pixels\ outside\ the\ image\ less\ likely.}}
+\DoxyCodeLine{01373\ \ \ \ \ likelihood=likelihood*((float)usedInnerPoints/nPixels)*((\textcolor{keywordtype}{float})usedInnerPoints/nPixels)*((float)usedOuterPoints/nPixels)*((\textcolor{keywordtype}{float})usedOuterPoints/nPixels);}
+\DoxyCodeLine{01374\ }
+\DoxyCodeLine{01375\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01376\ \}}
+\DoxyCodeLine{01377\ }
+\DoxyCodeLine{01378\ \textcolor{keywordtype}{bool}\ PF3DTracker::evaluateHypothesisPerspectiveFromRgbImage(cv::Mat\&\ model3dPointsMat,\textcolor{keywordtype}{float}\ x,\ \textcolor{keywordtype}{float}\ y,\ \textcolor{keywordtype}{float}\ z,\ cv::Mat\&\ modelHistogramMat,\ cv::Mat\&\ image,\ \ \textcolor{keywordtype}{float}\ fx,\ \textcolor{keywordtype}{float}\ fy,\ \textcolor{keywordtype}{float}\ u0,\ \textcolor{keywordtype}{float}\ v0,\ \textcolor{keywordtype}{float}\ inside\_outside,\ \textcolor{keywordtype}{float}\ \&likelihood)}
+\DoxyCodeLine{01379\ \{}
+\DoxyCodeLine{01380\ \textcolor{comment}{//TODO}}
+\DoxyCodeLine{01381\ }
+\DoxyCodeLine{01382\ \ \ \ \ \textcolor{keywordtype}{bool}\ failure;}
+\DoxyCodeLine{01383\ \ \ \ \ \textcolor{keywordtype}{float}\ usedOuterPoints,\ usedInnerPoints;}
+\DoxyCodeLine{01384\ }
+\DoxyCodeLine{01385\ \ \ \ \ \textcolor{comment}{//create\ a\ copy\ of\ the\ 3D\ original\ points.}}
+\DoxyCodeLine{01386\ \ \ \ \ model3dPointsMat.copyTo(\_drawingMat);}
+\DoxyCodeLine{01387\ }
+\DoxyCodeLine{01388\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01389\ \ \ \ \ \textcolor{comment}{//ROTOTRANSLATE\ THE\ 3D\ POINTS.}}
+\DoxyCodeLine{01390\ \ \ \ \ \textcolor{comment}{//****************************}}
+\DoxyCodeLine{01391\ \ \ \ \ failure=place3dPointsPerspective(\_drawingMat,x,y,z);}
+\DoxyCodeLine{01392\ }
+\DoxyCodeLine{01393\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01394\ \ \ \ \ \textcolor{comment}{//PROJECT\ 3D\ POINTS\ TO\ 2D}}
+\DoxyCodeLine{01395\ \ \ \ \ \textcolor{comment}{//***********************}}
+\DoxyCodeLine{01396\ \ \ \ \ failure=\ perspective\_projection(\_drawingMat,\ \_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ \_uv)!=0;}
+\DoxyCodeLine{01397\ \ \ \ \ \textcolor{keywordflow}{if}(failure)}
+\DoxyCodeLine{01398\ \ \ \ \ \{}
+\DoxyCodeLine{01399\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}I\ had\ troubles\ projecting\ the\ points."{}});}
+\DoxyCodeLine{01400\ \ \ \ \ \}}
+\DoxyCodeLine{01401\ }
+\DoxyCodeLine{01402\ \ \ \ \ computeHistogramFromRgbImage(\_uv,\ image,\ \ \_innerHistogramMat,\ usedInnerPoints,\ \_outerHistogramMat,\ usedOuterPoints);}
+\DoxyCodeLine{01403\ \ \ \ \ \textcolor{comment}{//if((usedInnerPoints<nPixels)||(usedOuterPoints<nPixels))}}
+\DoxyCodeLine{01404\ \ \ \ \ \textcolor{comment}{//\ \ \ \ likelihood=0;}}
+\DoxyCodeLine{01405\ \ \ \ \ \textcolor{comment}{//else}}
+\DoxyCodeLine{01406\ \ \ \ \ failure=calculateLikelihood(\_modelHistogramMat,\ \_innerHistogramMat,\ \_outerHistogramMat,\ inside\_outside,likelihood);}
+\DoxyCodeLine{01407\ \ \ \ \ }
+\DoxyCodeLine{01408\ \ \ \ \ likelihood=exp(20*likelihood);\ \textcolor{comment}{//no\ need\ to\ divide:\ I'm\ normalizing\ later.}}
+\DoxyCodeLine{01409\ \ \ \ \ }
+\DoxyCodeLine{01410\ \ \ \ \ \textcolor{comment}{//make\ hypotheses\ with\ pixels\ outside\ the\ image\ less\ likely.}}
+\DoxyCodeLine{01411\ \ \ \ \ likelihood=likelihood*((float)usedInnerPoints/nPixels)*((\textcolor{keywordtype}{float})usedInnerPoints/nPixels)*((float)usedOuterPoints/nPixels)*((\textcolor{keywordtype}{float})usedOuterPoints/nPixels);}
+\DoxyCodeLine{01412\ \ \ \ \ }
+\DoxyCodeLine{01413\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01414\ \}}
+\DoxyCodeLine{01415\ }
+\DoxyCodeLine{01416\ \textcolor{keywordtype}{bool}\ PF3DTracker::systematic\_resampling(cv::Mat\&\ oldParticlesState,\ cv::Mat\&\ oldParticlesWeights,\ cv::Mat\&\ newParticlesState,\ cv::Mat\&\ cumWeight)}
+\DoxyCodeLine{01417\ \{}
+\DoxyCodeLine{01418\ \ \ \ \ \textcolor{comment}{//function\ [newParticlesState]\ =\ systematic\_resampling(oldParticlesWeight,\ oldParticlesState)}}
+\DoxyCodeLine{01419\ }
+\DoxyCodeLine{01420\ \ \ \ \ \textcolor{keywordtype}{double}\ u;\ \textcolor{comment}{//random\ number\ [0,1)}}
+\DoxyCodeLine{01421\ \ \ \ \ \textcolor{keywordtype}{double}\ sum;}
+\DoxyCodeLine{01422\ \ \ \ \ \textcolor{keywordtype}{int}\ c1;}
+\DoxyCodeLine{01423\ \ \ \ \ \textcolor{keywordtype}{int}\ rIndex;\ \ \textcolor{comment}{//index\ of\ the\ randomized\ array}}
+\DoxyCodeLine{01424\ \ \ \ \ \textcolor{keywordtype}{int}\ cIndex;\ \ \textcolor{comment}{//index\ of\ the\ cumulative\ weight\ array.\ cIndex\ -\/1\ indicates\ which\ particle\ we\ think\ of\ resampling.}}
+\DoxyCodeLine{01425\ \ \ \ \ \textcolor{keywordtype}{int}\ npIndex;\ \textcolor{comment}{//\%new\ particle\ index,\ tells\ me\ how\ many\ particles\ have\ been\ created\ so\ far.}}
+\DoxyCodeLine{01426\ \ \ \ \ \textcolor{keywordtype}{int}\ numParticlesToGenerate\ =\ \_nParticles\ -\/\ \_numParticlesReceived;\ \textcolor{comment}{//martim}}
+\DoxyCodeLine{01427\ }
+\DoxyCodeLine{01428\ \ \ \ \ \textcolor{comment}{//\%N\ is\ the\ number\ of\ particles.}}
+\DoxyCodeLine{01429\ \ \ \ \ \textcolor{comment}{//[lines,\ N]\ =\ size(oldParticlesWeight);}}
+\DoxyCodeLine{01430\ \ \ \ \ \textcolor{comment}{//in\ CPP,\ \_nParticles\ is\ the\ number\ of\ particles.}}
+\DoxyCodeLine{01431\ }
+\DoxyCodeLine{01432\ \ \ \ \ \textcolor{comment}{//\%NORMALIZE\ THE\ WEIGHTS,\ so\ that\ sum(oldParticles)=1.}}
+\DoxyCodeLine{01433\ \ \ \ \ \textcolor{comment}{//oldParticlesWeight\ =\ oldParticlesWeight\ /\ sum(oldParticlesWeight);}}
+\DoxyCodeLine{01434\ \ \ \ \ sum=0;}
+\DoxyCodeLine{01435\ \ \ \ \ \textcolor{keywordflow}{for}(c1=0;c1<\_nParticles;c1++)}
+\DoxyCodeLine{01436\ \ \ \ \ \{}
+\DoxyCodeLine{01437\ \ \ \ \ \ \ \ \ sum+=oldParticlesWeights.at<\textcolor{keywordtype}{float}>(0,\ c1);}
+\DoxyCodeLine{01438\ \ \ \ \ \}}
+\DoxyCodeLine{01439\ \ \ \ \ \textcolor{keywordflow}{for}(c1=0;c1<\_nParticles;c1++)}
+\DoxyCodeLine{01440\ \ \ \ \ \{}
+\DoxyCodeLine{01441\ \ \ \ \ \ \ \ \ oldParticlesWeights.at<\textcolor{keywordtype}{float}>(0,\ c1)\ =\ (oldParticlesWeights.at<\textcolor{keywordtype}{float}>(0,\ c1))/(float)sum;}
+\DoxyCodeLine{01442\ \ \ \ \ \}}
+\DoxyCodeLine{01443\ }
+\DoxyCodeLine{01444\ \ \ \ \ \textcolor{comment}{//\%GENERATE\ N\ RANDOM\ VALUES}}
+\DoxyCodeLine{01445\ \ \ \ \ \textcolor{comment}{//u\ =\ rand(1)/N;\ \%random\ value\ [0,1/N)}}
+\DoxyCodeLine{01446\ \ \ \ \ u=1/(double)numParticlesToGenerate*((\textcolor{keywordtype}{double})rand()/(\textcolor{keywordtype}{double})RAND\_MAX);\ \textcolor{comment}{//martim}}
+\DoxyCodeLine{01447\ }
+\DoxyCodeLine{01448\ \ \ \ \ \textcolor{comment}{//\%the\ randomized\ values\ are\ going\ to\ be\ u,\ u+1/N,\ u+2/N,\ etc.}}
+\DoxyCodeLine{01449\ \ \ \ \ \textcolor{comment}{//\%instread\ of\ accessing\ this\ vector,\ the\ elements\ are\ computed\ on\ the\ fly:}}
+\DoxyCodeLine{01450\ \ \ \ \ \textcolor{comment}{//\%randomVector(a)=\ (a-\/1)/N+u.}}
+\DoxyCodeLine{01451\ }
+\DoxyCodeLine{01452\ \ \ \ \ \textcolor{comment}{//\%COMPUTE\ THE\ ARRAY\ OF\ CUMULATIVE\ WEIGHTS}}
+\DoxyCodeLine{01453\ \ \ \ \ \textcolor{comment}{//cumWeight=zeros(1,N+1);}}
+\DoxyCodeLine{01454\ \ \ \ \ \textcolor{comment}{//cumWeight[0]=0;}}
+\DoxyCodeLine{01455\ \ \ \ \ cumWeight.at<\textcolor{keywordtype}{float}>(0,\ 0)=0;}
+\DoxyCodeLine{01456\ \ \ \ \ \textcolor{keywordflow}{for}(c1=0;c1<\_nParticles;c1++)}
+\DoxyCodeLine{01457\ \ \ \ \ \{}
+\DoxyCodeLine{01458\ \ \ \ \ \ \ \ \ \textcolor{comment}{//cumWeight[c1+1]=cumWeight[c1]+oldParticlesWeight[c1];}}
+\DoxyCodeLine{01459\ }
+\DoxyCodeLine{01460\ \ \ \ \ \ \ \ \ cumWeight.at<\textcolor{keywordtype}{float}>(0,\ c1+1)=cumWeight.at<\textcolor{keywordtype}{float}>(0,\ c1)+oldParticlesWeights.at<\textcolor{keywordtype}{float}>(0,\ c1);}
+\DoxyCodeLine{01461\ \ \ \ \ \ \ \ \ \textcolor{comment}{//cout<<"{}cumulative\ at\ position\ "{}<<c1+1<<"{}\ =\ "{}<<cumWeight.at<float>(0,\ c1+1)<<endl;}}
+\DoxyCodeLine{01462\ }
+\DoxyCodeLine{01463\ \ \ \ \ \}}
+\DoxyCodeLine{01464\ \ \ \ \ \textcolor{comment}{//CHECK\ IF\ THERE\ IS\ SOME\ ROUNDING\ ERROR\ IN\ THE\ END\ OF\ THE\ ARRAY.}}
+\DoxyCodeLine{01465\ \ \ \ \ \textcolor{comment}{//if(cumWeight[\_nParticles]!=1)}}
+\DoxyCodeLine{01466\ \ \ \ \ \textcolor{keywordflow}{if}(cumWeight.at<\textcolor{keywordtype}{float}>(0,\ \_nParticles)!=1)}
+\DoxyCodeLine{01467\ \ \ \ \ \{}
+\DoxyCodeLine{01468\ \ \ \ \ \ \ \ \ \textcolor{comment}{//fprintf('rounding\ error?\(\backslash\)n');}}
+\DoxyCodeLine{01469\ \ \ \ \ \ \ \ \ \textcolor{comment}{//printf("{}cumWeight[\_nParticles]==\%15.10e\(\backslash\)n"{},cumWeight.at<float>(0,\ \_nParticles));}}
+\DoxyCodeLine{01470\ \ \ \ \ \ \ \ \ cumWeight.at<\textcolor{keywordtype}{float}>(0,\ \_nParticles)=1;}
+\DoxyCodeLine{01471\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\ cumWeight.at<\textcolor{keywordtype}{float}>(0,\ \_nParticles)!=1)}
+\DoxyCodeLine{01472\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01473\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//printf("{}still\ different\(\backslash\)n"{});}}
+\DoxyCodeLine{01474\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01475\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{01476\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01477\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//printf("{}now\ it-\/s\ ok\(\backslash\)n"{});}}
+\DoxyCodeLine{01478\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01479\ \ \ \ \ \}}
+\DoxyCodeLine{01480\ }
+\DoxyCodeLine{01481\ \ \ \ \ \textcolor{comment}{//cout<<"{}cumulative\ at\ position\ "{}<<\_nParticles-\/1<<"{}\ =\ "{}<<cumWeight.at<float>(0,\ \_nParticles-\/1)<<endl;}}
+\DoxyCodeLine{01482\ \ \ \ \ \textcolor{comment}{//cout<<"{}cumulative\ at\ position\ "{}<<\_nParticles<<"{}\ =\ "{}<<cumWeight.at<float>(0,\ \_nParticles)<<endl;}}
+\DoxyCodeLine{01483\ }
+\DoxyCodeLine{01484\ \ \ \ \ \textcolor{comment}{//\%PERFORM\ THE\ ACTUAL\ RESAMPLING}}
+\DoxyCodeLine{01485\ \ \ \ \ rIndex=0;\ \textcolor{comment}{//index\ of\ the\ randomized\ array}}
+\DoxyCodeLine{01486\ \ \ \ \ cIndex=1;\ \textcolor{comment}{//index\ of\ the\ cumulative\ weight\ array.\ cIndex\ -\/1\ indicates\ which\ particle\ we\ think\ of\ resampling.}}
+\DoxyCodeLine{01487\ \ \ \ \ npIndex=0;\ \textcolor{comment}{//new\ particle\ index,\ tells\ me\ how\ many\ particles\ have\ been\ created\ so\ far.}}
+\DoxyCodeLine{01488\ }
+\DoxyCodeLine{01489\ \ \ \ \ \textcolor{keywordflow}{while}(npIndex\ <\ numParticlesToGenerate)\ \textcolor{comment}{//martim}}
+\DoxyCodeLine{01490\ \ \ \ \ \{}
+\DoxyCodeLine{01491\ \ \ \ \ \ \ \ \ \textcolor{comment}{//siamo\ sicuri\ che\ deve\ essere\ >=?\ ???\ !!!\ WARNING}}
+\DoxyCodeLine{01492\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(cumWeight.at<\textcolor{keywordtype}{float}>(0,\ cIndex)>=(\textcolor{keywordtype}{double})rIndex/(\textcolor{keywordtype}{double})numParticlesToGenerate+u)\ \textcolor{comment}{//martim}}
+\DoxyCodeLine{01493\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01494\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//\%particle\ cIndex-\/1\ should\ be\ copied.}}
+\DoxyCodeLine{01495\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//printf("{}replicating\ particle\ \%d\(\backslash\)n"{},cIndex-\/1);}}
+\DoxyCodeLine{01496\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//newParticlesState(npIndex)=oldParticlesState(cIndex-\/1);}}
+\DoxyCodeLine{01497\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(0,\ npIndex)=oldParticlesState.at<\textcolor{keywordtype}{float}>(0,\ cIndex-\/1);}
+\DoxyCodeLine{01498\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(1,\ npIndex)=oldParticlesState.at<\textcolor{keywordtype}{float}>(1,\ cIndex-\/1);}
+\DoxyCodeLine{01499\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(2,\ npIndex)=oldParticlesState.at<\textcolor{keywordtype}{float}>(2,\ cIndex-\/1);}
+\DoxyCodeLine{01500\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(3,\ npIndex)=oldParticlesState.at<\textcolor{keywordtype}{float}>(3,\ cIndex-\/1);}
+\DoxyCodeLine{01501\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(4,\ npIndex)=oldParticlesState.at<\textcolor{keywordtype}{float}>(4,\ cIndex-\/1);}
+\DoxyCodeLine{01502\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(5,\ npIndex)=oldParticlesState.at<\textcolor{keywordtype}{float}>(5,\ cIndex-\/1);}
+\DoxyCodeLine{01503\ \ \ \ \ \ \ \ \ \ \ \ \ newParticlesState.at<\textcolor{keywordtype}{float}>(6,\ npIndex)=0;\ \textcolor{comment}{//initializing\ weight}}
+\DoxyCodeLine{01504\ \ \ \ \ \ \ \ \ \ \ \ \ rIndex=rIndex+1;}
+\DoxyCodeLine{01505\ \ \ \ \ \ \ \ \ \ \ \ \ npIndex=npIndex+1;}
+\DoxyCodeLine{01506\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01507\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}}
+\DoxyCodeLine{01508\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01509\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//printf("{}not\ replicating\ particle\ \%d\(\backslash\)n"{},cIndex-\/1);}}
+\DoxyCodeLine{01510\ \ \ \ \ \ \ \ \ \ \ \ \ cIndex=cIndex+1;}
+\DoxyCodeLine{01511\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01512\ \ \ \ \ \}}
+\DoxyCodeLine{01513\ }
+\DoxyCodeLine{01514\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01515\ \}}
+\DoxyCodeLine{01516\ }
+\DoxyCodeLine{01517\ \textcolor{keywordtype}{bool}\ PF3DTracker::systematicR(cv::Mat\&\ inState,\ cv::Mat\&\ weights,\ cv::Mat\&\ outState)}
+\DoxyCodeLine{01518\ \{}
+\DoxyCodeLine{01519\ \ \ \ \ \textcolor{keywordtype}{float}\ N=(float)\_nParticles;}
+\DoxyCodeLine{01520\ \ \ \ \ \textcolor{keywordtype}{float}\ s=1.0F/N;}
+\DoxyCodeLine{01521\ }
+\DoxyCodeLine{01522\ \ \ \ \ \_nChildren.setTo(0);}
+\DoxyCodeLine{01523\ }
+\DoxyCodeLine{01524\ \ \ \ \ \_ramp.copyTo(\_label);\ \textcolor{comment}{//label\ should\ be\ like:\ 1,2,3,4,5,6...}}
+\DoxyCodeLine{01525\ }
+\DoxyCodeLine{01526\ \ \ \ \ \textcolor{keywordtype}{float}\ auxw=0;}
+\DoxyCodeLine{01527\ \ \ \ \ \textcolor{keywordtype}{int}\ li=0;\ \textcolor{comment}{//label\ of\ the\ current\ point}}
+\DoxyCodeLine{01528\ }
+\DoxyCodeLine{01529\ \ \ \ \ \textcolor{comment}{//initialization}}
+\DoxyCodeLine{01530\ \ \ \ \ \textcolor{keywordtype}{float}\ T;}
+\DoxyCodeLine{01531\ \ \ \ \ T=s*((float)rand()/(float)RAND\_MAX);\ \textcolor{comment}{//random\ number\ between\ 0\ and\ s.}}
+\DoxyCodeLine{01532\ }
+\DoxyCodeLine{01533\ \ \ \ \ \textcolor{keywordtype}{int}\ j=1;}
+\DoxyCodeLine{01534\ \ \ \ \ \textcolor{keywordtype}{float}\ Q=0;}
+\DoxyCodeLine{01535\ \ \ \ \ \textcolor{keywordtype}{int}\ i=0;}
+\DoxyCodeLine{01536\ }
+\DoxyCodeLine{01537\ \ \ \ \ rngState.fill(\_u,\ cv::RNG::UNIFORM,\ 0,\ 1);}
+\DoxyCodeLine{01538\ }
+\DoxyCodeLine{01539\ \ \ \ \ \textcolor{keywordflow}{while}((T<1)\ \ \&\&\ (i<\_nParticles))\ \textcolor{comment}{//the\ second\ part\ of\ the\ condition\ is\ a\ hack:}}
+\DoxyCodeLine{01540\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ the\ loop\ sometimes\ doesn't\ stop\ without\ it.}}
+\DoxyCodeLine{01541\ \ \ \ \ \{}
+\DoxyCodeLine{01542\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((Q>T)\ \&\&\ (i<\_nParticles))\textcolor{comment}{//the\ second\ part\ of\ the\ condition\ is\ a\ hack:}}
+\DoxyCodeLine{01543\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ the\ loop\ sometimes\ doesn't\ stop\ without\ it.}}
+\DoxyCodeLine{01544\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01545\ \ \ \ \ \ \ \ \ \ \ \ \ T=T+s;}
+\DoxyCodeLine{01546\ }
+\DoxyCodeLine{01547\ \ \ \ \ \ \ \ \ \ \ \ \ \_nChildren.at<\textcolor{keywordtype}{float}>(0,\ li-\/1)+=1;}
+\DoxyCodeLine{01548\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01549\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{else}\ \textcolor{comment}{//the\ first\ time\ it\ passes\ by\ here.}}
+\DoxyCodeLine{01550\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01551\ \ \ \ \ \ \ \ \ \ \ \ \ i=(int)(floor((N-\/j+1)*(\_u.at<\textcolor{keywordtype}{float}>(0,\ j-\/1)))+j);\ \textcolor{comment}{//De\ Freitas\ uses\ "{}fix"{}\ in\ matlab...\ I\ guess\ floor\ should\ do,\ in\ this\ case.\ MAYBE\ NOT?}}
+\DoxyCodeLine{01552\ }
+\DoxyCodeLine{01553\ \ \ \ \ \ \ \ \ \ \ \ \ auxw=weights.at<\textcolor{keywordtype}{float}>(0,\ i-\/1);}
+\DoxyCodeLine{01554\ }
+\DoxyCodeLine{01555\ \ \ \ \ \ \ \ \ \ \ \ \ li=(int)\_label.at<\textcolor{keywordtype}{float}>(0,\ i-\/1);\ \textcolor{comment}{//C'E'\ QUALCOSA\ CHE\ NON\ VA\ QUI.}}
+\DoxyCodeLine{01556\ \ \ \ \ \ \ \ \ \ \ \ \ Q=Q+auxw;}
+\DoxyCodeLine{01557\ }
+\DoxyCodeLine{01558\ \ \ \ \ \ \ \ \ \ \ \ \ weights.at<\textcolor{keywordtype}{float}>(0,\ i-\/1)=weights.at<\textcolor{keywordtype}{float}>(0,\ j-\/1);}
+\DoxyCodeLine{01559\ \ \ \ \ \ \ \ \ \ \ \ \ \_label.at<\textcolor{keywordtype}{float}>(0,\ i-\/1)\ =\ \_label.at<\textcolor{keywordtype}{float}>(0,\ j-\/1);}
+\DoxyCodeLine{01560\ \ \ \ \ \ \ \ \ \ \ \ \ j=j+1;}
+\DoxyCodeLine{01561\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01562\ \ \ \ \ \}}
+\DoxyCodeLine{01563\ }
+\DoxyCodeLine{01564\ \ \ \ \ \textcolor{comment}{//COPY\ STUFF.\ I\ SHOULD\ COPY\ THE\ STATE\ OF\ THE\ PARTICLES,\ HERE.}}
+\DoxyCodeLine{01565\ \ \ \ \ \textcolor{keywordtype}{int}\ index=1;}
+\DoxyCodeLine{01566\ \ \ \ \ \textcolor{keywordflow}{for}(i=0;i<N;i++)}
+\DoxyCodeLine{01567\ \ \ \ \ \{}
+\DoxyCodeLine{01568\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}(\_nChildren.at<\textcolor{keywordtype}{float}>(0,\ i)>0)}
+\DoxyCodeLine{01569\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01570\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(j=index;(j<index+\_nChildren.at<\textcolor{keywordtype}{float}>(0,\ i))\&\&(j<\_nParticles+1);j++)\ \ \textcolor{comment}{//WARNING:\ ???\ !!!\ I\ MIGHT\ WELL\ HAVE\ MESSED\ SOMETHING\ UP\ HERE.}}
+\DoxyCodeLine{01571\ \ \ \ \ \ \ \ \ \ \ \ \ \{\ \ \ }
+\DoxyCodeLine{01572\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outState.at<\textcolor{keywordtype}{float}>(0,\ j-\/1)=inState.at<\textcolor{keywordtype}{float}>(0,\ i);}
+\DoxyCodeLine{01573\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outState.at<\textcolor{keywordtype}{float}>(1,\ j-\/1)=inState.at<\textcolor{keywordtype}{float}>(1,\ i);}
+\DoxyCodeLine{01574\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outState.at<\textcolor{keywordtype}{float}>(2,\ j-\/1)=inState.at<\textcolor{keywordtype}{float}>(2,\ i);}
+\DoxyCodeLine{01575\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outState.at<\textcolor{keywordtype}{float}>(3,\ j-\/1)=inState.at<\textcolor{keywordtype}{float}>(3,\ i);}
+\DoxyCodeLine{01576\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outState.at<\textcolor{keywordtype}{float}>(4,\ j-\/1)=inState.at<\textcolor{keywordtype}{float}>(4,\ i);}
+\DoxyCodeLine{01577\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outState.at<\textcolor{keywordtype}{float}>(5,\ j-\/1)=inState.at<\textcolor{keywordtype}{float}>(5,\ i);}
+\DoxyCodeLine{01578\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01579\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01580\ \ \ \ \ \ \ \ \ index=index+(int)\_nChildren.at<\textcolor{keywordtype}{float}>(0,\ i);}
+\DoxyCodeLine{01581\ \ \ \ \ \}}
+\DoxyCodeLine{01582\ }
+\DoxyCodeLine{01583\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01584\ \}}
+\DoxyCodeLine{01585\ }
+\DoxyCodeLine{01586\ \textcolor{keywordtype}{bool}\ PF3DTracker::place3dPointsPerspective(cv::Mat\&\ points,\ \textcolor{keywordtype}{float}\ x,\ \textcolor{keywordtype}{float}\ y,\ \textcolor{keywordtype}{float}\ z)}
+\DoxyCodeLine{01587\ \{}
+\DoxyCodeLine{01588\ \ \ \ \ \textcolor{comment}{//*********************}}
+\DoxyCodeLine{01589\ \ \ \ \ \textcolor{comment}{//\ 0.\ Prepare\ some\ data}}
+\DoxyCodeLine{01590\ \ \ \ \ \textcolor{comment}{//*********************}}
+\DoxyCodeLine{01591\ \ \ \ \ \textcolor{keywordtype}{float}\ floorDistance=sqrt(x*x+y*y);\ \ \ \ \ \ \textcolor{comment}{//horizontal\ distance\ from\ the\ optical\ center\ to\ the\ ball}}
+\DoxyCodeLine{01592\ \ \ \ \ \textcolor{keywordtype}{float}\ distance=sqrt(x*x+y*y+z*z);\ \ \ \ \ \ \ \textcolor{comment}{//distance\ from\ the\ optical\ center\ to\ the\ ball}}
+\DoxyCodeLine{01593\ }
+\DoxyCodeLine{01594\ \ \ \ \ \textcolor{keywordtype}{float}\ cosAlpha=floorDistance/distance;\ \ \textcolor{comment}{//cosine\ of\ an\ angle\ needed\ for\ a\ rotation}}
+\DoxyCodeLine{01595\ \ \ \ \ \textcolor{keywordtype}{float}\ sinAlpha=-\/z/distance;\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//sine\ of\ an\ angle\ needed\ for\ a\ rotation}}
+\DoxyCodeLine{01596\ \ \ \ \ \textcolor{keywordtype}{float}\ cosBeta=x/floorDistance;\ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//cosine\ of\ an\ angle\ needed\ for\ a\ rotation}}
+\DoxyCodeLine{01597\ \ \ \ \ \textcolor{keywordtype}{float}\ sinBeta=y/floorDistance;\ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//sine\ of\ an\ angle\ needed\ for\ a\ rotation}}
+\DoxyCodeLine{01598\ }
+\DoxyCodeLine{01599\ \ \ \ \ \textcolor{comment}{//Rotation\ matrix\ Rz:\ [3\ x\ 3]}}
+\DoxyCodeLine{01600\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(0,\ 0)=\ \ cosBeta;}
+\DoxyCodeLine{01601\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(0,\ 1)=\ -\/sinBeta;}
+\DoxyCodeLine{01602\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(0,\ 2)=\ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01603\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(1,\ 0)=\ \ sinBeta;}
+\DoxyCodeLine{01604\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(1,\ 1)=\ \ cosBeta;}
+\DoxyCodeLine{01605\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(1,\ 2)=\ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01606\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(2,\ 0)=\ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01607\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(2,\ 1)=\ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01608\ \ \ \ \ \_rzMat.at<\textcolor{keywordtype}{float}>(2,\ 2)=\ \ \ \ \ \ \ \ 1;}
+\DoxyCodeLine{01609\ }
+\DoxyCodeLine{01610\ \ \ \ \ \textcolor{comment}{//Rotation\ matrix\ Ry:\ [3\ x\ 3]}}
+\DoxyCodeLine{01611\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(0,\ 0)=\ \ cosAlpha;}
+\DoxyCodeLine{01612\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(0,\ 1)=\ \ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01613\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(0,\ 2)=\ \ sinAlpha;}
+\DoxyCodeLine{01614\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(1,\ 0)=\ \ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01615\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(1,\ 1)=\ \ \ \ \ \ \ \ \ 1;}
+\DoxyCodeLine{01616\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(1,\ 2)=\ \ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01617\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(2,\ 0)=\ -\/sinAlpha;}
+\DoxyCodeLine{01618\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(2,\ 1)=\ \ \ \ \ \ \ \ \ 0;}
+\DoxyCodeLine{01619\ \ \ \ \ \_ryMat.at<\textcolor{keywordtype}{float}>(2,\ 2)=\ \ cosAlpha;}
+\DoxyCodeLine{01620\ }
+\DoxyCodeLine{01621\ \ \ \ \ \textcolor{comment}{//***********************************}}
+\DoxyCodeLine{01622\ \ \ \ \ \textcolor{comment}{//\ 1.\ Rotate\ points\ around\ the\ Y\ axis}}
+\DoxyCodeLine{01623\ \ \ \ \ \textcolor{comment}{//***********************************}}
+\DoxyCodeLine{01624\ \ \ \ \ \textcolor{comment}{//Multiply\ Ry\ by\ points}}
+\DoxyCodeLine{01625\ \ \ \ \ \textcolor{comment}{//\_points2Mat=\_ryMat*points\ \ \ \ \ [3\ x\ 2*nPixels]}}
+\DoxyCodeLine{01626\ \ \ \ \ cv::gemm(\_ryMat,\ points,\ 1.0,\ cv::noArray(),\ 0.0,\ \_points2Mat);}
+\DoxyCodeLine{01627\ }
+\DoxyCodeLine{01628\ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{01629\ \ \ \ \ \textcolor{comment}{//\ 2.\ Apply\ a\ vertical\ and\ horizontal\ shift}}
+\DoxyCodeLine{01630\ \ \ \ \ \textcolor{comment}{//*****************************************}}
+\DoxyCodeLine{01631\ \ \ \ \ \textcolor{comment}{//sum\ floorDistance\ to\ all\ the\ elements\ in\ the\ first\ row\ of\ "{}points2"{}.}}
+\DoxyCodeLine{01632\ \ \ \ \ \_tempMat1.setTo(floorDistance);}
+\DoxyCodeLine{01633\ \ \ \ \ cv::add(\_p2Mat1,\ \_tempMat1,\_p2Mat1);\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\_p2Mat1=\_p2Mat1+\_tempMat1.}}
+\DoxyCodeLine{01634\ }
+\DoxyCodeLine{01635\ \ \ \ \ \textcolor{comment}{//sum\ z\ to\ the\ third\ row\ of\ "{}points2"{}.}}
+\DoxyCodeLine{01636\ \ \ \ \ \_tempMat3.setTo(z);}
+\DoxyCodeLine{01637\ \ \ \ \ cv::add(\_p2Mat3,\ \_tempMat3,\_p2Mat3);\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\_p2Mat3=\_p2Mat3+\_tempMat3.}}
+\DoxyCodeLine{01638\ }
+\DoxyCodeLine{01639\ \ \ \ \ \textcolor{comment}{//**********************************}}
+\DoxyCodeLine{01640\ \ \ \ \ \textcolor{comment}{//3.\ Rotate\ points\ around\ the\ Z\ axis}}
+\DoxyCodeLine{01641\ \ \ \ \ \textcolor{comment}{//**********************************}}
+\DoxyCodeLine{01642\ \ \ \ \ \textcolor{comment}{//Multiply\ RZ\ by\ "{}points2"{},\ put\ the\ result\ in\ "{}points"{}}}
+\DoxyCodeLine{01643\ \ \ \ \ \textcolor{comment}{//points=\_rzMat*\_points2Mat\ \ \ \ \ [3\ x\ 2*nPixels]}}
+\DoxyCodeLine{01644\ \ \ \ \ cv::gemm(\_rzMat,\ \_points2Mat,\ 1.0,\ cv::noArray(),\ 0.0,\ points);}
+\DoxyCodeLine{01645\ }
+\DoxyCodeLine{01646\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01647\ \}}
+\DoxyCodeLine{01648\ }
+\DoxyCodeLine{01649\ }
+\DoxyCodeLine{01650\ \textcolor{keywordtype}{int}\ PF3DTracker::perspective\_projection(cv::Mat\&\ xyz,\ \textcolor{keywordtype}{float}\ fx,\ \textcolor{keywordtype}{float}\ fy,\ \textcolor{keywordtype}{float}\ cx,\ \textcolor{keywordtype}{float}\ cy,\ cv::Mat\&\ uv)}
+\DoxyCodeLine{01651\ \{}
+\DoxyCodeLine{01652\ \ \ \ \ \textcolor{comment}{//fill\ the\ projection\ matrix\ with\ the\ current\ values.}}
+\DoxyCodeLine{01653\ \ \ \ \ \_projectionMat.at<\textcolor{keywordtype}{float}>(0,\ 0)=\ fx;}
+\DoxyCodeLine{01654\ \ \ \ \ \_projectionMat.at<\textcolor{keywordtype}{float}>(0,\ 1)=\ \ 0;}
+\DoxyCodeLine{01655\ \ \ \ \ \_projectionMat.at<\textcolor{keywordtype}{float}>(0,\ 2)=\ cx;}
+\DoxyCodeLine{01656\ \ \ \ \ \_projectionMat.at<\textcolor{keywordtype}{float}>(1,\ 0)=\ \ 0;}
+\DoxyCodeLine{01657\ \ \ \ \ \_projectionMat.at<\textcolor{keywordtype}{float}>(1,\ 1)=\ fy;}
+\DoxyCodeLine{01658\ \ \ \ \ \_projectionMat.at<\textcolor{keywordtype}{float}>(1,\ 2)=\ cy;}
+\DoxyCodeLine{01659\ }
+\DoxyCodeLine{01660\ \textcolor{comment}{//\ \ \ \ \ int\ a,b;}}
+\DoxyCodeLine{01661\ \textcolor{comment}{//\ \ \ \ \ for(a=0;a<2;a++)}}
+\DoxyCodeLine{01662\ \textcolor{comment}{//\ \ \ \ \ \{}}
+\DoxyCodeLine{01663\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}LINE\ "{};}}
+\DoxyCodeLine{01664\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ for(b=0;b<3;b++)}}
+\DoxyCodeLine{01665\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{01666\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<\_projectionMat.at<float>(a,\ b)<<"{},"{};}}
+\DoxyCodeLine{01667\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{01668\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01669\ \textcolor{comment}{//\ \ \ \ \ \}}}
+\DoxyCodeLine{01670\ \textcolor{comment}{//\ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01671\ }
+\DoxyCodeLine{01672\ \textcolor{comment}{//\ \ \ \ \ for(a=0;a<3;a++)}}
+\DoxyCodeLine{01673\ \textcolor{comment}{//\ \ \ \ \ \{}}
+\DoxyCodeLine{01674\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}LINE\ "{};}}
+\DoxyCodeLine{01675\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ for(b=0;b<2*nPixels;b++)}}
+\DoxyCodeLine{01676\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{01677\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<xyz.at<float>(a,\ b)<<"{},"{};}}
+\DoxyCodeLine{01678\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{01679\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01680\ \textcolor{comment}{//\ \ \ \ \ \}}}
+\DoxyCodeLine{01681\ \textcolor{comment}{//\ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01682\ }
+\DoxyCodeLine{01683\ \ \ \ \ \textcolor{comment}{//\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#}}
+\DoxyCodeLine{01684\ \ \ \ \ \textcolor{comment}{//For\ every\ column\ of\ XYZ,\ divide\ each\ element\ by\ Z(i).}}
+\DoxyCodeLine{01685\ \ \ \ \ \textcolor{comment}{//\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#}}
+\DoxyCodeLine{01686\ \ \ \ \ \textcolor{comment}{//setup}}
+\DoxyCodeLine{01687\ }
+\DoxyCodeLine{01688\ \ \ \ \ \_xyzMat1\ =\ xyz.row(0);}
+\DoxyCodeLine{01689\ \ \ \ \ \_xyzMat2\ =\ xyz.row(1);}
+\DoxyCodeLine{01690\ \ \ \ \ \_xyzMat3\ =\ xyz.row(2);}
+\DoxyCodeLine{01691\ }
+\DoxyCodeLine{01692\ \ \ \ \ \textcolor{comment}{//divide\ X\ (the\ first\ line\ of\ xyz)\ by\ Z\ (the\ third\ line\ of\ xyz).}}
+\DoxyCodeLine{01693\ \ \ \ \ cv::divide(\_xyzMat1,\ \_xyzMat3,\ \_xyzMat1,\ 1\ );}
+\DoxyCodeLine{01694\ }
+\DoxyCodeLine{01695\ \textcolor{comment}{//\ \ \ \ \ for(a=0;a<3;a++)}}
+\DoxyCodeLine{01696\ \textcolor{comment}{//\ \ \ \ \ \{}}
+\DoxyCodeLine{01697\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}LINE\ "{};}}
+\DoxyCodeLine{01698\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ for(b=0;b<2*nPixels;b++)}}
+\DoxyCodeLine{01699\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{01700\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<xyz.at<float>(a,\ b)<<"{},"{};}}
+\DoxyCodeLine{01701\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{01702\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01703\ \textcolor{comment}{//\ \ \ \ \ \}}}
+\DoxyCodeLine{01704\ \textcolor{comment}{//\ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01705\ }
+\DoxyCodeLine{01706\ \ \ \ \ \textcolor{comment}{//divide\ Y\ (the\ second\ line\ of\ xyz)\ by\ Z\ (the\ third\ line\ of\ xyz).}}
+\DoxyCodeLine{01707\ \ \ \ \ cv::divide(\_xyzMat2,\ \_xyzMat3,\ \_xyzMat2,\ 1\ );}
+\DoxyCodeLine{01708\ }
+\DoxyCodeLine{01709\ \textcolor{comment}{//\ \ \ \ \ for(a=0;a<3;a++)}}
+\DoxyCodeLine{01710\ \textcolor{comment}{//\ \ \ \ \ \{}}
+\DoxyCodeLine{01711\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}LINE\ "{};}}
+\DoxyCodeLine{01712\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ for(b=0;b<2*nPixels;b++)}}
+\DoxyCodeLine{01713\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{01714\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<xyz.at<float>(a,\ b)<<"{},"{};}}
+\DoxyCodeLine{01715\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{01716\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01717\ \textcolor{comment}{//\ \ \ \ \ \}}}
+\DoxyCodeLine{01718\ \textcolor{comment}{//\ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01719\ }
+\DoxyCodeLine{01720\ \ \ \ \ \textcolor{comment}{//set\ all\ elements\ of\ Z\ to\ 1.}}
+\DoxyCodeLine{01721\ \ \ \ \ \_xyzMat3.setTo(1);}
+\DoxyCodeLine{01722\ }
+\DoxyCodeLine{01723\ \textcolor{comment}{//\ \ \ \ \ for(a=0;a<3;a++)}}
+\DoxyCodeLine{01724\ \textcolor{comment}{//\ \ \ \ \ \{}}
+\DoxyCodeLine{01725\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}LINE\ "{};}}
+\DoxyCodeLine{01726\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ for(b=0;b<2*nPixels;b++)}}
+\DoxyCodeLine{01727\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{01728\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<xyz.at<float>(a,\ b)<<"{},"{};}}
+\DoxyCodeLine{01729\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{01730\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01731\ \textcolor{comment}{//\ \ \ \ \ \}}}
+\DoxyCodeLine{01732\ \textcolor{comment}{//\ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01733\ }
+\DoxyCodeLine{01734\ \ \ \ \ \textcolor{comment}{//\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#}}
+\DoxyCodeLine{01735\ \ \ \ \ \textcolor{comment}{//UV=projectionMat*(XYZ/Z).}}
+\DoxyCodeLine{01736\ \ \ \ \ \textcolor{comment}{//\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#\#}}
+\DoxyCodeLine{01737\ \ \ \ \ cv::gemm(\_projectionMat,\ xyz,\ 1.0,\ cv::noArray(),\ 0.0,\ uv);}
+\DoxyCodeLine{01738\ }
+\DoxyCodeLine{01739\ \textcolor{comment}{/*\ \ \ \ for(a=0;a<2;a++)}}
+\DoxyCodeLine{01740\ \textcolor{comment}{\ \ \ \ \{}}
+\DoxyCodeLine{01741\ \textcolor{comment}{\ \ \ \ \ \ \ \ cout<<"{}LINE\ "{};}}
+\DoxyCodeLine{01742\ \textcolor{comment}{\ \ \ \ \ \ \ \ for(b=0;b<2*nPixels;b++)}}
+\DoxyCodeLine{01743\ \textcolor{comment}{\ \ \ \ \ \ \ \ \{}}
+\DoxyCodeLine{01744\ \textcolor{comment}{\ \ \ \ \ \ \ \ \ \ \ \ cout<<\_uv.at<float>(a,\ b)<<"{},"{};}}
+\DoxyCodeLine{01745\ \textcolor{comment}{\ \ \ \ \ \ \ \ \}}}
+\DoxyCodeLine{01746\ \textcolor{comment}{\ \ \ \ \ \ \ \ cout<<"{}\(\backslash\)n"{};}}
+\DoxyCodeLine{01747\ \textcolor{comment}{\ \ \ \ \}}}
+\DoxyCodeLine{01748\ \textcolor{comment}{\ \ \ \ cout<<"{}\(\backslash\)n"{};*/}}
+\DoxyCodeLine{01749\ \ \ \ \ \textcolor{keywordflow}{return}\ 0;}
+\DoxyCodeLine{01750\ \ \ \ \ }
+\DoxyCodeLine{01751\ \}\ \ \ \ \ \ \ \ }
+\DoxyCodeLine{01752\ }
+\DoxyCodeLine{01753\ \textcolor{keywordtype}{bool}\ PF3DTracker::computeHistogram(cv::Mat\&\ uv,\ cv::Mat\&\ transformedImage,\ \ cv::Mat\&\ innerHistogramMat,\ \textcolor{keywordtype}{float}\ \&usedInnerPoints,\ cv::Mat\&\ outerHistogramMat,\ \textcolor{keywordtype}{float}\ \&usedOuterPoints)}
+\DoxyCodeLine{01754\ \{}
+\DoxyCodeLine{01755\ \ \ \ \ \textcolor{keywordtype}{int}\ count;}
+\DoxyCodeLine{01756\ \ \ \ \ \textcolor{keywordtype}{int}\ u,\ v,\ a,\ b,\ c;}
+\DoxyCodeLine{01757\ }
+\DoxyCodeLine{01758\ \ \ \ \ usedInnerPoints=0;}
+\DoxyCodeLine{01759\ \ \ \ \ innerHistogramMat.setTo(0);}
+\DoxyCodeLine{01760\ \ \ \ \ }
+\DoxyCodeLine{01761\ \ \ \ \ \textcolor{keywordflow}{for}(count=0;count<nPixels;count++)}
+\DoxyCodeLine{01762\ \ \ \ \ \{}
+\DoxyCodeLine{01763\ \ \ \ \ \ \ \ \ u=(int)uv.at<\textcolor{keywordtype}{float}>(0,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01764\ \ \ \ \ \ \ \ \ v=(int)uv.at<\textcolor{keywordtype}{float}>(1,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01765\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((v<transformedImage.rows)\&\&(v>=0)\&\&(u<transformedImage.cols)\&\&(u>=0))}
+\DoxyCodeLine{01766\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01767\ \ \ \ \ \ \ \ \ \ \ \ \ a=transformedImage.at<cv::Vec3b>(v,\ u)[0];\textcolor{comment}{//Y\ bin}}
+\DoxyCodeLine{01768\ \ \ \ \ \ \ \ \ \ \ \ \ b=transformedImage.at<cv::Vec3b>(v,\ u)[1];\textcolor{comment}{//U\ bin}}
+\DoxyCodeLine{01769\ \ \ \ \ \ \ \ \ \ \ \ \ c=transformedImage.at<cv::Vec3b>(v,\ u)[2];\textcolor{comment}{//V\ bin}}
+\DoxyCodeLine{01770\ \ \ \ \ \ \ \ \ \ \ \ \ innerHistogramMat.at<\textcolor{keywordtype}{float}>(a,\ b,\ c)\ +=1;}
+\DoxyCodeLine{01771\ \ \ \ \ \ \ \ \ \ \ \ \ usedInnerPoints+=1;}
+\DoxyCodeLine{01772\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01773\ \ \ \ \ \}}
+\DoxyCodeLine{01774\ }
+\DoxyCodeLine{01775\ \ \ \ \ \textcolor{keywordflow}{if}(usedInnerPoints>0)}
+\DoxyCodeLine{01776\ \ \ \ \ \{}
+\DoxyCodeLine{01777\ \ \ \ \ \ \ \ \ innerHistogramMat.convertTo(innerHistogramMat,\ -\/1,\ 1/usedInnerPoints);}
+\DoxyCodeLine{01778\ \ \ \ \ \}}
+\DoxyCodeLine{01779\ }
+\DoxyCodeLine{01780\ \ \ \ \ usedOuterPoints=0;}
+\DoxyCodeLine{01781\ \ \ \ \ outerHistogramMat.setTo(0);}
+\DoxyCodeLine{01782\ \ \ \ \ \textcolor{keywordflow}{for}(count=nPixels;count<2*nPixels;count++)}
+\DoxyCodeLine{01783\ \ \ \ \ \{}
+\DoxyCodeLine{01784\ \ \ \ \ \ \ \ \ u=(int)uv.at<\textcolor{keywordtype}{float}>(0,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01785\ \ \ \ \ \ \ \ \ v=(int)uv.at<\textcolor{keywordtype}{float}>(1,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01786\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((v<transformedImage.rows)\&\&(v>=0)\&\&(u<transformedImage.cols)\&\&(u>=0))}
+\DoxyCodeLine{01787\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01788\ \ \ \ \ \ \ \ \ \ \ \ \ a=transformedImage.at<cv::Vec3b>(v,\ u)[0];\textcolor{comment}{//Y\ bin}}
+\DoxyCodeLine{01789\ \ \ \ \ \ \ \ \ \ \ \ \ b=transformedImage.at<cv::Vec3b>(v,\ u)[1];\textcolor{comment}{//U\ bin}}
+\DoxyCodeLine{01790\ \ \ \ \ \ \ \ \ \ \ \ \ c=transformedImage.at<cv::Vec3b>(v,\ u)[2];\textcolor{comment}{//V\ bin}}
+\DoxyCodeLine{01791\ \ \ \ \ \ \ \ \ \ \ \ \ outerHistogramMat.at<\textcolor{keywordtype}{float}>(a,\ b,\ c)\ +=1;}
+\DoxyCodeLine{01792\ \ \ \ \ \ \ \ \ \ \ \ \ usedOuterPoints+=1;}
+\DoxyCodeLine{01793\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01794\ \ \ \ \ \}}
+\DoxyCodeLine{01795\ \ \ \ \ \textcolor{keywordflow}{if}(usedOuterPoints>0)}
+\DoxyCodeLine{01796\ \ \ \ \ \{}
+\DoxyCodeLine{01797\ \ \ \ \ \ \ \ \ outerHistogramMat.convertTo(outerHistogramMat,\ -\/1,\ 1/usedOuterPoints);}
+\DoxyCodeLine{01798\ \ \ \ \ \}}
+\DoxyCodeLine{01799\ }
+\DoxyCodeLine{01800\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01801\ \}}
+\DoxyCodeLine{01802\ }
+\DoxyCodeLine{01803\ \textcolor{keywordtype}{bool}\ PF3DTracker::computeHistogramFromRgbImage(cv::Mat\&\ uv,\ cv::Mat\&\ image,\ \ cv::Mat\&\ innerHistogramMat,\ \textcolor{keywordtype}{float}\ \&usedInnerPoints,\ cv::Mat\&\ outerHistogramMat,\ \textcolor{keywordtype}{float}\ \&usedOuterPoints)}
+\DoxyCodeLine{01804\ \{}
+\DoxyCodeLine{01805\ \ \ \ \ \textcolor{keywordtype}{int}\ count;}
+\DoxyCodeLine{01806\ \ \ \ \ \textcolor{keywordtype}{int}\ u,v;}
+\DoxyCodeLine{01807\ \ \ \ \ \textcolor{keywordtype}{int}\ r,g,b;}
+\DoxyCodeLine{01808\ \ \ \ \ \textcolor{keywordtype}{int}\ index;}
+\DoxyCodeLine{01809\ }
+\DoxyCodeLine{01811\ \ \ \ \ \textcolor{comment}{//INNER/}}
+\DoxyCodeLine{01813\ \ \ \ \ usedInnerPoints=0;}
+\DoxyCodeLine{01814\ \ \ \ \ innerHistogramMat.setTo(0);}
+\DoxyCodeLine{01815\ \ \ \ \ \textcolor{keywordflow}{for}(count=0;count<nPixels;count++)}
+\DoxyCodeLine{01816\ \ \ \ \ \{}
+\DoxyCodeLine{01817\ \ \ \ \ \ \ \ \ u=(int)uv.at<\textcolor{keywordtype}{float}>(0,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01818\ \ \ \ \ \ \ \ \ v=(int)uv.at<\textcolor{keywordtype}{float}>(1,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01819\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((v<image.rows)\&\&(v>=0)\&\&(u<image.cols)\&\&(u>=0))}
+\DoxyCodeLine{01820\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01821\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//transform\ the\ color\ from\ RGB\ to\ HSI\ bin.}}
+\DoxyCodeLine{01822\ \ \ \ \ \ \ \ \ \ \ \ \ r=image.at<cv::Vec3b>(v,\ u)[0];}
+\DoxyCodeLine{01823\ \ \ \ \ \ \ \ \ \ \ \ \ g=image.at<cv::Vec3b>(v,\ u)[1];}
+\DoxyCodeLine{01824\ \ \ \ \ \ \ \ \ \ \ \ \ b=image.at<cv::Vec3b>(v,\ u)[2];}
+\DoxyCodeLine{01825\ \ \ \ \ \ \ \ \ \ \ \ \ index=r*65536+g*256+b;}
+\DoxyCodeLine{01826\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//increase\ the\ bin\ counter}}
+\DoxyCodeLine{01827\ \ \ \ \ \ \ \ \ \ \ \ \ innerHistogramMat.at<\textcolor{keywordtype}{float}>(\_lut[index].y,\ \_lut[index].u,\ \_lut[index].v)\ +=1;}
+\DoxyCodeLine{01828\ \ \ \ \ \ \ \ \ \ \ \ \ usedInnerPoints+=1;}
+\DoxyCodeLine{01829\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01830\ \ \ \ \ \}}
+\DoxyCodeLine{01831\ }
+\DoxyCodeLine{01832\ \ \ \ \ \textcolor{comment}{//cout<<"{}inner\ points="{}<<usedInnerPoints<<endl;}}
+\DoxyCodeLine{01833\ \ \ \ \ \textcolor{keywordflow}{if}(usedInnerPoints>0)}
+\DoxyCodeLine{01834\ \ \ \ \ \{}
+\DoxyCodeLine{01835\ \ \ \ \ \ \ \ \ innerHistogramMat.convertTo(innerHistogramMat,\ -\/1,\ 1/usedInnerPoints);}
+\DoxyCodeLine{01836\ \ \ \ \ \}}
+\DoxyCodeLine{01837\ }
+\DoxyCodeLine{01839\ \ \ \ \ \textcolor{comment}{//OUTER/}}
+\DoxyCodeLine{01841\ \ \ \ \ usedOuterPoints=0;}
+\DoxyCodeLine{01842\ \ \ \ \ outerHistogramMat.setTo(0);}
+\DoxyCodeLine{01843\ \ \ \ \ \textcolor{keywordflow}{for}(count=nPixels;count<2*nPixels;count++)}
+\DoxyCodeLine{01844\ \ \ \ \ \{}
+\DoxyCodeLine{01845\ \ \ \ \ \ \ \ \ u=(int)uv.at<\textcolor{keywordtype}{float}>(0,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01846\ \ \ \ \ \ \ \ \ v=(int)uv.at<\textcolor{keywordtype}{float}>(1,\ count);\ \textcolor{comment}{//truncating\ ???\ !!!\ warning}}
+\DoxyCodeLine{01847\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}((v<image.rows)\&\&(v>=0)\&\&(u<image.cols)\&\&(u>=0))}
+\DoxyCodeLine{01848\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01849\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//transform\ the\ color\ from\ RGB\ to\ HSI\ bin.}}
+\DoxyCodeLine{01850\ \ \ \ \ \ \ \ \ \ \ \ \ r=image.at<cv::Vec3b>(v,\ u)[0];}
+\DoxyCodeLine{01851\ \ \ \ \ \ \ \ \ \ \ \ \ g=image.at<cv::Vec3b>(v,\ u)[1];}
+\DoxyCodeLine{01852\ \ \ \ \ \ \ \ \ \ \ \ \ b=image.at<cv::Vec3b>(v,\ u)[2];}
+\DoxyCodeLine{01853\ \ \ \ \ \ \ \ \ \ \ \ \ index=r*65536+g*256+b;}
+\DoxyCodeLine{01854\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{comment}{//increase\ the\ bin\ counter}}
+\DoxyCodeLine{01855\ \ \ \ \ \ \ \ \ \ \ \ \ outerHistogramMat.at<\textcolor{keywordtype}{float}>(\_lut[index].y,\ \_lut[index].u,\ \_lut[index].v)\ +=1;}
+\DoxyCodeLine{01856\ \ \ \ \ \ \ \ \ \ \ \ \ usedOuterPoints+=1;}
+\DoxyCodeLine{01857\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01858\ \ \ \ \ \}}
+\DoxyCodeLine{01859\ \ \ \ \ \textcolor{keywordflow}{if}(usedOuterPoints>0)}
+\DoxyCodeLine{01860\ \ \ \ \ \{}
+\DoxyCodeLine{01861\ \ \ \ \ \ \ \ \ outerHistogramMat.convertTo(outerHistogramMat,\ -\/1,\ 1/usedOuterPoints);}
+\DoxyCodeLine{01862\ \ \ \ \ \}}
+\DoxyCodeLine{01863\ }
+\DoxyCodeLine{01864\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01865\ \}}
+\DoxyCodeLine{01866\ }
+\DoxyCodeLine{01867\ \textcolor{keywordtype}{bool}\ PF3DTracker::calculateLikelihood(cv::Mat\&\ templateHistogramMat,\ cv::Mat\&\ innerHistogramMat,\ cv::Mat\&\ outerHistogramMat,\ \textcolor{keywordtype}{float}\ inside\_outside,\ \textcolor{keywordtype}{float}\ \&likelihood)}
+\DoxyCodeLine{01868\ \{}
+\DoxyCodeLine{01869\ \ \ \ \ likelihood=0;}
+\DoxyCodeLine{01870\ \ \ \ \ \textcolor{keywordtype}{int}\ a,b,c;}
+\DoxyCodeLine{01871\ \ \ \ \ \textcolor{keywordflow}{for}(a=0;a<YBins;a++)}
+\DoxyCodeLine{01872\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(b=0;b<UBins;b++)}
+\DoxyCodeLine{01873\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(c=0;c<VBins;c++)}
+\DoxyCodeLine{01874\ \ \ \ \ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01875\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ likelihood=likelihood\ +\ sqrt(\ }
+\DoxyCodeLine{01876\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ innerHistogramMat.at<\textcolor{keywordtype}{float}>(a,\ b,\ c)\ *}
+\DoxyCodeLine{01877\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ templateHistogramMat.at<\textcolor{keywordtype}{float}>(a,\ b,\ c))}
+\DoxyCodeLine{01878\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ -\/\ \_inside\_outside\_difference\_weight*sqrt(}
+\DoxyCodeLine{01879\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ outerHistogramMat.at<\textcolor{keywordtype}{float}>(a,\ b,\ c)\ *}
+\DoxyCodeLine{01880\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ innerHistogramMat.at<\textcolor{keywordtype}{float}>(a,\ b,\ c));}
+\DoxyCodeLine{01881\ }
+\DoxyCodeLine{01882\ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01883\ \ \ \ \ likelihood=(likelihood+\_inside\_outside\_difference\_weight)/(1+\_inside\_outside\_difference\_weight);}
+\DoxyCodeLine{01884\ \ \ \ \ \textcolor{keywordflow}{if}(likelihood<0)}
+\DoxyCodeLine{01885\ \ \ \ \ \ \ \ \ yWarning(\textcolor{stringliteral}{"{}LIKELIHOOD<0!!!"{}});}
+\DoxyCodeLine{01886\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{false};}
+\DoxyCodeLine{01887\ \}}
+\DoxyCodeLine{01888\ }
+\DoxyCodeLine{01889\ \textcolor{keywordtype}{bool}\ PF3DTracker::testOpenCv()}
+\DoxyCodeLine{01890\ \{}
+\DoxyCodeLine{01891\ \ \ \ \ \textcolor{keywordtype}{int}\ type;}
+\DoxyCodeLine{01892\ \ \ \ \ \textcolor{keywordtype}{bool}\ failure;}
+\DoxyCodeLine{01893\ \ \ \ \ type=CV\_32FC1;\ \textcolor{comment}{//32\ bits,\ signed,\ one\ channel.}}
+\DoxyCodeLine{01894\ \ \ \ \ cv::Mat\ points;}
+\DoxyCodeLine{01895\ }
+\DoxyCodeLine{01896\ \ \ \ \ points.create(\ 3,\ 2*nPixels,\ type\ );}
+\DoxyCodeLine{01897\ \ \ \ \ readInitialmodel3dPoints(points,\ \textcolor{stringliteral}{"{}models/initial\_ball\_points\_46mm\_30percent.csv"{}});}
+\DoxyCodeLine{01898\ }
+\DoxyCodeLine{01899\ \ \ \ \ failure\ =\ place3dPointsPerspective(points,100,200,1000);\ \textcolor{comment}{//Funziona...}}
+\DoxyCodeLine{01900\ }
+\DoxyCodeLine{01901\ \ \ \ \ failure\ =\ perspective\_projection(points,\ \_perspectiveFx,\ \_perspectiveFy,\ \_perspectiveCx,\ \_perspectiveCy,\ \_uv)!=0;}
+\DoxyCodeLine{01902\ }
+\DoxyCodeLine{01903\ \ \ \ \ \textcolor{keywordflow}{return}\ \textcolor{keyword}{true};}
+\DoxyCodeLine{01904\ }
+\DoxyCodeLine{01905\ \}}
+\DoxyCodeLine{01906\ }
+\DoxyCodeLine{01907\ \textcolor{keywordtype}{void}\ printMat(cv::Mat\&\ A)}
+\DoxyCodeLine{01908\ \{}
+\DoxyCodeLine{01909\ \ \ \ \ \textcolor{keywordtype}{int}\ a,b;}
+\DoxyCodeLine{01910\ \ \ \ \ \textcolor{keywordflow}{for}(a=0;a<A.rows;a++)}
+\DoxyCodeLine{01911\ \ \ \ \ \{}
+\DoxyCodeLine{01912\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}(b=0;b<A.cols;b++)}
+\DoxyCodeLine{01913\ \ \ \ \ \ \ \ \ \{}
+\DoxyCodeLine{01914\ \ \ \ \ \ \ \ \ \ \ \ \ cout<<A.at<\textcolor{keywordtype}{float}>(a,\ b)<<\textcolor{stringliteral}{"{},"{}};}
+\DoxyCodeLine{01915\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{01916\ \ \ \ \ \ \ \ \ cout<<\textcolor{stringliteral}{"{}\(\backslash\)n"{}};}
+\DoxyCodeLine{01917\ \ \ \ \ \}}
+\DoxyCodeLine{01918\ \}}
+
+\end{DoxyCode}

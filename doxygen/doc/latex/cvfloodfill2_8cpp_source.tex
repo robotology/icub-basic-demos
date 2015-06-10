@@ -1,0 +1,154 @@
+\doxysection{cvfloodfill2.\+cpp}
+\label{cvfloodfill2_8cpp_source}\index{/home/runner/work/icub-\/basic-\/demos/icub-\/basic-\/demos/gh-\/pages/pf3dBottomup/src/cvfloodfill2.cpp@{/home/runner/work/icub-\/basic-\/demos/icub-\/basic-\/demos/gh-\/pages/pf3dBottomup/src/cvfloodfill2.cpp}}
+
+\begin{DoxyCode}{0}
+\DoxyCodeLine{00001\ \textcolor{comment}{/*M///////////////////////////////////////////////////////////////////////////////////////}}
+\DoxyCodeLine{00002\ \textcolor{comment}{//}}
+\DoxyCodeLine{00003\ \textcolor{comment}{//\ \ IMPORTANT:\ READ\ BEFORE\ DOWNLOADING,\ COPYING,\ INSTALLING\ OR\ USING.}}
+\DoxyCodeLine{00004\ \textcolor{comment}{//}}
+\DoxyCodeLine{00005\ \textcolor{comment}{//\ \ By\ downloading,\ copying,\ installing\ or\ using\ the\ software\ you\ agree\ to\ this\ license.}}
+\DoxyCodeLine{00006\ \textcolor{comment}{//\ \ If\ you\ do\ not\ agree\ to\ this\ license,\ do\ not\ download,\ install,}}
+\DoxyCodeLine{00007\ \textcolor{comment}{//\ \ copy\ or\ use\ the\ software.}}
+\DoxyCodeLine{00008\ \textcolor{comment}{//}}
+\DoxyCodeLine{00009\ \textcolor{comment}{//}}
+\DoxyCodeLine{00010\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ Intel\ License\ Agreement}}
+\DoxyCodeLine{00011\ \textcolor{comment}{//\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ For\ Open\ Source\ Computer\ Vision\ Library}}
+\DoxyCodeLine{00012\ \textcolor{comment}{//}}
+\DoxyCodeLine{00013\ \textcolor{comment}{//\ Copyright\ (C)\ 2000,\ Intel\ Corporation,\ all\ rights\ reserved.}}
+\DoxyCodeLine{00014\ \textcolor{comment}{//\ Third\ party\ copyrights\ are\ property\ of\ their\ respective\ owners.}}
+\DoxyCodeLine{00015\ \textcolor{comment}{//}}
+\DoxyCodeLine{00016\ \textcolor{comment}{//\ Redistribution\ and\ use\ in\ source\ and\ binary\ forms,\ with\ or\ without\ modification,}}
+\DoxyCodeLine{00017\ \textcolor{comment}{//\ are\ permitted\ provided\ that\ the\ following\ conditions\ are\ met:}}
+\DoxyCodeLine{00018\ \textcolor{comment}{//}}
+\DoxyCodeLine{00019\ \textcolor{comment}{//\ \ \ *\ Redistribution's\ of\ source\ code\ must\ retain\ the\ above\ copyright\ notice,}}
+\DoxyCodeLine{00020\ \textcolor{comment}{//\ \ \ \ \ this\ list\ of\ conditions\ and\ the\ following\ disclaimer.}}
+\DoxyCodeLine{00021\ \textcolor{comment}{//}}
+\DoxyCodeLine{00022\ \textcolor{comment}{//\ \ \ *\ Redistribution's\ in\ binary\ form\ must\ reproduce\ the\ above\ copyright\ notice,}}
+\DoxyCodeLine{00023\ \textcolor{comment}{//\ \ \ \ \ this\ list\ of\ conditions\ and\ the\ following\ disclaimer\ in\ the\ documentation}}
+\DoxyCodeLine{00024\ \textcolor{comment}{//\ \ \ \ \ and/or\ other\ materials\ provided\ with\ the\ distribution.}}
+\DoxyCodeLine{00025\ \textcolor{comment}{//}}
+\DoxyCodeLine{00026\ \textcolor{comment}{//\ \ \ *\ The\ name\ of\ Intel\ Corporation\ may\ not\ be\ used\ to\ endorse\ or\ promote\ products}}
+\DoxyCodeLine{00027\ \textcolor{comment}{//\ \ \ \ \ derived\ from\ this\ software\ without\ specific\ prior\ written\ permission.}}
+\DoxyCodeLine{00028\ \textcolor{comment}{//}}
+\DoxyCodeLine{00029\ \textcolor{comment}{//\ This\ software\ is\ provided\ by\ the\ copyright\ holders\ and\ contributors\ "{}as\ is"{}\ and}}
+\DoxyCodeLine{00030\ \textcolor{comment}{//\ any\ express\ or\ implied\ warranties,\ including,\ but\ not\ limited\ to,\ the\ implied}}
+\DoxyCodeLine{00031\ \textcolor{comment}{//\ warranties\ of\ merchantability\ and\ fitness\ for\ a\ particular\ purpose\ are\ disclaimed.}}
+\DoxyCodeLine{00032\ \textcolor{comment}{//\ In\ no\ event\ shall\ the\ Intel\ Corporation\ or\ contributors\ be\ liable\ for\ any\ direct,}}
+\DoxyCodeLine{00033\ \textcolor{comment}{//\ indirect,\ incidental,\ special,\ exemplary,\ or\ consequential\ damages}}
+\DoxyCodeLine{00034\ \textcolor{comment}{//\ (including,\ but\ not\ limited\ to,\ procurement\ of\ substitute\ goods\ or\ services;}}
+\DoxyCodeLine{00035\ \textcolor{comment}{//\ loss\ of\ use,\ data,\ or\ profits;\ or\ business\ interruption)\ however\ caused}}
+\DoxyCodeLine{00036\ \textcolor{comment}{//\ and\ on\ any\ theory\ of\ liability,\ whether\ in\ contract,\ strict\ liability,}}
+\DoxyCodeLine{00037\ \textcolor{comment}{//\ or\ tort\ (including\ negligence\ or\ otherwise)\ arising\ in\ any\ way\ out\ of}}
+\DoxyCodeLine{00038\ \textcolor{comment}{//\ the\ use\ of\ this\ software,\ even\ if\ advised\ of\ the\ possibility\ of\ such\ damage.}}
+\DoxyCodeLine{00039\ \textcolor{comment}{//}}
+\DoxyCodeLine{00040\ \textcolor{comment}{//M*/}}
+\DoxyCodeLine{00041\ }
+\DoxyCodeLine{00042\ \textcolor{comment}{//\ Adaptive\ threshold\ changes\ by\ Martim\ Brandao.}}
+\DoxyCodeLine{00043\ }
+\DoxyCodeLine{00044\ \textcolor{preprocessor}{\#include\ <opencv2/core.hpp>}}
+\DoxyCodeLine{00045\ }
+\DoxyCodeLine{00046\ \textcolor{preprocessor}{\#include\ <cmath>}}
+\DoxyCodeLine{00047\ \textcolor{preprocessor}{\#include\ <deque>}}
+\DoxyCodeLine{00048\ }
+\DoxyCodeLine{00049\ \textcolor{keyword}{namespace}}
+\DoxyCodeLine{00050\ \{}
+\DoxyCodeLine{00051\ \textcolor{keyword}{struct\ }Segment}
+\DoxyCodeLine{00052\ \{}
+\DoxyCodeLine{00053\ \ \ \ \ \textcolor{keywordtype}{int}\ row;}
+\DoxyCodeLine{00054\ \ \ \ \ \textcolor{keywordtype}{int}\ left;}
+\DoxyCodeLine{00055\ \ \ \ \ \textcolor{keywordtype}{int}\ right;}
+\DoxyCodeLine{00056\ \ \ \ \ \textcolor{keywordtype}{int}\ previousLeft;}
+\DoxyCodeLine{00057\ \ \ \ \ \textcolor{keywordtype}{int}\ previousRight;}
+\DoxyCodeLine{00058\ \ \ \ \ \textcolor{keywordtype}{int}\ direction;}
+\DoxyCodeLine{00059\ \};}
+\DoxyCodeLine{00060\ }
+\DoxyCodeLine{00061\ \textcolor{keyword}{struct\ }AdaptiveThreshold}
+\DoxyCodeLine{00062\ \{}
+\DoxyCodeLine{00063\ \ \ \ \ \textcolor{keywordtype}{float}\ seed;}
+\DoxyCodeLine{00064\ \ \ \ \ \textcolor{keywordtype}{float}\ interval;}
+\DoxyCodeLine{00065\ \ \ \ \ \textcolor{keywordtype}{double}\ sum\ =\ 0;}
+\DoxyCodeLine{00066\ \ \ \ \ \textcolor{keywordtype}{double}\ squaredSum\ =\ 0;}
+\DoxyCodeLine{00067\ \ \ \ \ \textcolor{keywordtype}{double}\ count\ =\ 0;}
+\DoxyCodeLine{00068\ }
+\DoxyCodeLine{00069\ \ \ \ \ \textcolor{keywordtype}{bool}\ accepts(\textcolor{keywordtype}{float}\ pixel)\textcolor{keyword}{\ const}}
+\DoxyCodeLine{00070\ \textcolor{keyword}{\ \ \ \ }\{}
+\DoxyCodeLine{00071\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return}\ std::abs(pixel\ -\/\ seed)\ <=\ interval;}
+\DoxyCodeLine{00072\ \ \ \ \ \}}
+\DoxyCodeLine{00073\ }
+\DoxyCodeLine{00074\ \ \ \ \ \textcolor{keywordtype}{void}\ include(\textcolor{keywordtype}{float}\ pixel)}
+\DoxyCodeLine{00075\ \ \ \ \ \{}
+\DoxyCodeLine{00076\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{double}\ value\ =\ pixel;}
+\DoxyCodeLine{00077\ \ \ \ \ \ \ \ \ sum\ +=\ value;}
+\DoxyCodeLine{00078\ \ \ \ \ \ \ \ \ squaredSum\ +=\ value\ *\ value;}
+\DoxyCodeLine{00079\ \ \ \ \ \ \ \ \ ++count;}
+\DoxyCodeLine{00080\ }
+\DoxyCodeLine{00081\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{double}\ mean\ =\ sum\ /\ count;}
+\DoxyCodeLine{00082\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{double}\ deviation\ =\ std::sqrt(squaredSum\ /\ count\ -\/\ mean\ *\ mean);}
+\DoxyCodeLine{00083\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{double}\ threshold\ =\ seed\ -\/\ mean\ *\ (1\ +\ 0.5\ *\ (deviation\ /\ 128\ -\/\ 1));}
+\DoxyCodeLine{00084\ \ \ \ \ \ \ \ \ interval\ =\ \textcolor{keyword}{static\_cast<}\textcolor{keywordtype}{float}\textcolor{keyword}{>}(0.9\ *\ interval\ +\ (1\ -\/\ 0.9)\ *\ threshold);}
+\DoxyCodeLine{00085\ \ \ \ \ \}}
+\DoxyCodeLine{00086\ \};}
+\DoxyCodeLine{00087\ \}}
+\DoxyCodeLine{00088\ }
+\DoxyCodeLine{00089\ \textcolor{keywordtype}{void}\ adaptiveFloodFill(\textcolor{keyword}{const}\ cv::Mat\&\ image,\ cv::Point\ seed,\ \textcolor{keywordtype}{float}\ threshold,\ cv::Mat\&\ mask)}
+\DoxyCodeLine{00090\ \{}
+\DoxyCodeLine{00091\ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keyword}{auto}*\ pixels\ =\ image.ptr<\textcolor{keywordtype}{float}>(seed.y);}
+\DoxyCodeLine{00092\ \ \ \ \ \textcolor{keyword}{auto}*\ marked\ =\ mask.ptr<uchar>(seed.y\ +\ 1)\ +\ 1;}
+\DoxyCodeLine{00093\ \ \ \ \ \textcolor{keywordflow}{if}\ (marked[seed.x])\ \{}
+\DoxyCodeLine{00094\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{return};}
+\DoxyCodeLine{00095\ \ \ \ \ \}}
+\DoxyCodeLine{00096\ }
+\DoxyCodeLine{00097\ \ \ \ \ \textcolor{keyword}{constexpr}\ uchar\ maskValue\ =\ 255;}
+\DoxyCodeLine{00098\ \ \ \ \ AdaptiveThreshold\ adaptive\{pixels[seed.x],\ threshold\};}
+\DoxyCodeLine{00099\ \ \ \ \ \textcolor{keywordtype}{int}\ left\ =\ seed.x;}
+\DoxyCodeLine{00100\ \ \ \ \ \textcolor{keywordtype}{int}\ right\ =\ seed.x;}
+\DoxyCodeLine{00101\ \ \ \ \ marked[seed.x]\ =\ maskValue;}
+\DoxyCodeLine{00102\ \ \ \ \ \textcolor{keywordflow}{while}\ (!marked[right\ +\ 1]\ \&\&\ adaptive.accepts(pixels[right\ +\ 1]))\ \{}
+\DoxyCodeLine{00103\ \ \ \ \ \ \ \ \ adaptive.include(pixels[++right]);}
+\DoxyCodeLine{00104\ \ \ \ \ \ \ \ \ marked[right]\ =\ maskValue;}
+\DoxyCodeLine{00105\ \ \ \ \ \}}
+\DoxyCodeLine{00106\ \ \ \ \ \textcolor{keywordflow}{while}\ (!marked[left\ -\/\ 1]\ \&\&\ adaptive.accepts(pixels[left\ -\/\ 1]))\ \{}
+\DoxyCodeLine{00107\ \ \ \ \ \ \ \ \ adaptive.include(pixels[-\/-\/left]);}
+\DoxyCodeLine{00108\ \ \ \ \ \ \ \ \ marked[left]\ =\ maskValue;}
+\DoxyCodeLine{00109\ \ \ \ \ \}}
+\DoxyCodeLine{00110\ }
+\DoxyCodeLine{00111\ \ \ \ \ std::deque<Segment>\ pending\{\{seed.y,\ left,\ right,\ right\ +\ 1,\ right,\ 1\}\};}
+\DoxyCodeLine{00112\ \ \ \ \ \textcolor{keywordflow}{while}\ (!pending.empty())\ \{}
+\DoxyCodeLine{00113\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ Segment\ segment\ =\ pending.front();}
+\DoxyCodeLine{00114\ \ \ \ \ \ \ \ \ pending.pop\_front();}
+\DoxyCodeLine{00115\ }
+\DoxyCodeLine{00116\ \ \ \ \ \ \ \ \ \textcolor{comment}{//\ Visit\ the\ opposite\ row,\ then\ the\ portions\ that\ extend\ beyond\ the\ parent\ segment.}}
+\DoxyCodeLine{00117\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{int}\ directions[]\ =\ \{-\/segment.direction,\ segment.direction,\ segment.direction\};}
+\DoxyCodeLine{00118\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{int}\ starts[]\ =\ \{segment.left,\ segment.left,\ segment.previousRight\ +\ 1\};}
+\DoxyCodeLine{00119\ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{int}\ ends[]\ =\ \{segment.right,\ segment.previousLeft\ -\/\ 1,\ segment.right\};}
+\DoxyCodeLine{00120\ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}\ (\textcolor{keywordtype}{int}\ neighbor\ =\ 0;\ neighbor\ <\ 3;\ ++neighbor)\ \{}
+\DoxyCodeLine{00121\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{int}\ direction\ =\ directions[neighbor];}
+\DoxyCodeLine{00122\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keyword}{const}\ \textcolor{keywordtype}{int}\ row\ =\ segment.row\ +\ direction;}
+\DoxyCodeLine{00123\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (row\ <\ 0\ ||\ row\ >=\ image.rows)\ \{}
+\DoxyCodeLine{00124\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{continue};}
+\DoxyCodeLine{00125\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00126\ }
+\DoxyCodeLine{00127\ \ \ \ \ \ \ \ \ \ \ \ \ pixels\ =\ image.ptr<\textcolor{keywordtype}{float}>(row);}
+\DoxyCodeLine{00128\ \ \ \ \ \ \ \ \ \ \ \ \ marked\ =\ mask.ptr<uchar>(row\ +\ 1)\ +\ 1;}
+\DoxyCodeLine{00129\ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{for}\ (\textcolor{keywordtype}{int}\ col\ =\ starts[neighbor];\ col\ <=\ ends[neighbor];\ ++col)\ \{}
+\DoxyCodeLine{00130\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{if}\ (marked[col]\ ||\ !adaptive.accepts(pixels[col]))\ \{}
+\DoxyCodeLine{00131\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{continue};}
+\DoxyCodeLine{00132\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00133\ }
+\DoxyCodeLine{00134\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ marked[col]\ =\ maskValue;}
+\DoxyCodeLine{00135\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordtype}{int}\ first\ =\ col;}
+\DoxyCodeLine{00136\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{while}\ (!marked[-\/-\/first]\ \&\&\ adaptive.accepts(pixels[first]))\ \{}
+\DoxyCodeLine{00137\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ marked[first]\ =\ maskValue;}
+\DoxyCodeLine{00138\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ adaptive.include(pixels[first]);}
+\DoxyCodeLine{00139\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00140\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \textcolor{keywordflow}{while}\ (!marked[++col]\ \&\&\ adaptive.accepts(pixels[col]))\ \{}
+\DoxyCodeLine{00141\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ marked[col]\ =\ maskValue;}
+\DoxyCodeLine{00142\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ adaptive.include(pixels[col]);}
+\DoxyCodeLine{00143\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00144\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ pending.push\_back(\{row,\ first\ +\ 1,\ col\ -\/\ 1,\ segment.left,\ segment.right,\ -\/direction\});}
+\DoxyCodeLine{00145\ \ \ \ \ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00146\ \ \ \ \ \ \ \ \ \}}
+\DoxyCodeLine{00147\ \ \ \ \ \}}
+\DoxyCodeLine{00148\ \}}
+
+\end{DoxyCode}
