@@ -13,6 +13,12 @@
  */
 
 #include <yarp/cv/Cv.h>
+#include <opencv2/core/version.hpp>
+#if CV_VERSION_MAJOR >= 5
+#include <opencv2/geometry.hpp>
+#endif
+#include <opencv2/imgcodecs.hpp>
+#include <algorithm>
 #include <iCub/pf3dBottomup.hpp>
 
 #include <iostream>
@@ -29,41 +35,27 @@ bool pf3dBottomup::updateModule()
 {
     if(_doneInitializing)
     {
-        CvMemStorage* storage = cvCreateMemStorage(0);
-        CvSeq* contours = 0;
-        double raio=0.03;
-        int num_detected_objects;
+        if (_blur > 0) {
+            cv::GaussianBlur(image, image, cv::Size(), _blur, 0, cv::BORDER_REPLICATE);
+        }
+        cv::cvtColor(image, hsv, cv::COLOR_BGR2HSV);
+        cv::inRange(hsv, cv::Scalar(0, _maskSmin, std::min(_maskVmin, _maskVmax)),
+                    cv::Scalar(181, 256, std::max(_maskVmin, _maskVmax)), mask);
 
-        if(_blur>0) cvSmooth(image,image, CV_GAUSSIAN, 0, 0, _blur, 0);
-        cvCvtColor(image, hsv, CV_BGR2HSV );
-
-        cvInRangeS(hsv, cvScalar(0,_maskSmin,MIN(_maskVmin,_maskVmax),0), 
-                cvScalar(181,256,MAX(_maskVmin,_maskVmax),0), mask); //update mask
-        cvSplit(hsv, hue, sat, val, 0 );
-
-        // Histogram Backprojection
-        cvCalcBackProject(&hue, backproject, _object_model.hist);
-        cvAnd(backproject, mask, backproject, 0);
-
-        // Bottom-up detection algorithm...
-
-        //cvThreshold(backproject, backproject, 40, 0, CV_THRESH_TOZERO );
-
-        // Normalize backprojection to global max
+        const int channels[] = {0, 1};
+        const float hueRange[] = {0, 180};
+        const float saturationRange[] = {0, 255};
+        const float* ranges[] = {hueRange, saturationRange};
+        cv::calcBackProject(&hsv, 1, channels, _object_model.hist, backproject, ranges);
+        cv::bitwise_and(backproject, mask, backproject);
         normalize_to_global_max(backproject);
 
-        // Build scale-space
-        cvConvert(backproject, infloat);
-        ss.BuildAll((float*)infloat->imageData);
+        backproject.convertTo(infloat, CV_32F);
+        ss.BuildAll(infloat.ptr<float>());
 
-        // Segmentation (localmaxima + floodfill)
-        scale_space_segmentation(backproject, &ss, backprojectmask2);
-
-        // 3D Localization
-        cvSetImageROI(backprojectmask2, cvRect(1,1,image->width,image->height));
-        num_detected_objects = object_localization_simple(backprojectmask2, &_object_model, &_camera);
-        //object_localization(backprojectmask2, _object_model, _camera);
-        cvResetImageROI(backprojectmask2);
+        scale_space_segmentation(backproject.size(), &ss, backprojectmask2);
+        int num_detected_objects = object_localization_simple(
+            backprojectmask2(cv::Rect(1, 1, image.cols, image.rows)), &_object_model, &_camera);
 
         // Output particles
         if(num_detected_objects>0){
@@ -72,9 +64,9 @@ bool pf3dBottomup::updateModule()
             particleOutput.addInt32(_nParticles);
             for(count=0;count<_nParticles;count++)
             {
-                particleOutput.addFloat64((double)cvmGet(_object_model.particles,0,count));
-                particleOutput.addFloat64((double)cvmGet(_object_model.particles,1,count));
-                particleOutput.addFloat64((double)cvmGet(_object_model.particles,2,count));
+                particleOutput.addFloat64(_object_model.particles.at<float>(0, count));
+                particleOutput.addFloat64(_object_model.particles.at<float>(1, count));
+                particleOutput.addFloat64(_object_model.particles.at<float>(2, count));
             }
             //particleOutput.addInt32(num_detected_objects);
             _outputParticlePort.write();
@@ -82,11 +74,11 @@ bool pf3dBottomup::updateModule()
 
         // acquire a new image
         _yarpImage = _inputVideoPort.read(); //read one image from the buffer.
-        //temporary cheating (resize to 640x480)
-        cv::Mat imageMat=cv::cvarrToMat(image);
-        cv::resize(yarp::cv::toCvMat(*_yarpImage),imageMat,imageMat.size());
-        //--end
-        cvCvtColor(image, image, CV_RGB2BGR);
+        if (!_yarpImage) {
+            return false;
+        }
+        cv::resize(yarp::cv::toCvMat(*_yarpImage), image, image.size());
+        cv::cvtColor(image, image, cv::COLOR_RGB2BGR);
     }    
 
     return true; //continue. //in this case it means everything is fine.
@@ -163,8 +155,10 @@ bool pf3dBottomup::configure(ResourceFinder &rf)
     }
 
     // object model
-    calc_hist_from_model_2D(trackedObjectColorTemplate, &_object_model.hist, _maskVmin, _maskVmax);
-    _object_model.particles = cvCreateMat(3,_nParticles,CV_32FC1);
+    if (!calc_hist_from_model_2D(trackedObjectColorTemplate, _object_model.hist, _maskVmin, _maskVmax)) {
+        return false;
+    }
+    _object_model.particles.create(3, _nParticles, CV_32FC1);
 
     // camera model
     _camera.fov = 2*atan(_calibrationImageHeight/(2*_camera.fy))*180/PI; //field of view in degrees
@@ -177,22 +171,19 @@ bool pf3dBottomup::configure(ResourceFinder &rf)
     _scaleSpaceScales[0]=16.0 * _calibrationImageWidth/640;
     _scaleSpaceScales[1]= 8.0 * _calibrationImageWidth/640;
     _scaleSpaceScales[2]= 4.0 * _calibrationImageWidth/640;
-    ss.AllocateResources(_calibrationImageHeight, _calibrationImageWidth, _scaleSpaceLevels, _scaleSpaceScales);
+    if (!ss.AllocateResources(_calibrationImageHeight, _calibrationImageWidth, _scaleSpaceLevels,
+                              _scaleSpaceScales)) {
+        return false;
+    }
 
     // read one image from the stream
     _yarpImage = _inputVideoPort.read();
-    image = cvCreateImage(cvSize(_calibrationImageWidth, _calibrationImageHeight), 8, 3);
-    cv::cvtColor(yarp::cv::toCvMat(*_yarpImage),cv::cvarrToMat(image),CV_RGB2BGR);
-
-    // allocate all images
-    infloat =         cvCreateImage( cvGetSize(image), IPL_DEPTH_32F, 1);
-    hsv =            cvCreateImage( cvGetSize(image), 8, 3 );
-    hue =            cvCreateImage( cvGetSize(image), 8, 1 );
-    sat =            cvCreateImage( cvGetSize(image), 8, 1 );
-    val =            cvCreateImage( cvGetSize(image), 8, 1 );
-    mask =            cvCreateImage( cvGetSize(image), 8, 1 );
-    backproject =        cvCreateImage( cvGetSize(image), 8, 1 );
-    backprojectmask2 =    cvCreateImage( cvSize(image->width+2,image->height+2), 8, 1 );
+    if (!_yarpImage) {
+        return false;
+    }
+    const cv::Size imageSize(_calibrationImageWidth, _calibrationImageHeight);
+    cv::resize(yarp::cv::toCvMat(*_yarpImage), image, imageSize);
+    cv::cvtColor(image, image, cv::COLOR_RGB2BGR);
 
     // done
     _doneInitializing=true;
@@ -210,16 +201,14 @@ bool pf3dBottomup::close()
 
     //resources
     ss.FreeResources();
-    cvReleaseMat(&_object_model.particles);
-    cvReleaseImage(&image);
-    cvReleaseImage(&infloat);
-    cvReleaseImage(&hsv);
-    cvReleaseImage(&hue);
-    cvReleaseImage(&sat);
-    cvReleaseImage(&val);
-    cvReleaseImage(&mask);
-    cvReleaseImage(&backproject);
-    cvReleaseImage(&backprojectmask2);
+    _object_model.particles.release();
+    _object_model.hist.release();
+    image.release();
+    infloat.release();
+    hsv.release();
+    mask.release();
+    backproject.release();
+    backprojectmask2.release();
 
     return true;
 }
@@ -258,224 +247,139 @@ pf3dBottomup::~pf3dBottomup()
 
 
 
-//compute histogram from color template
-void pf3dBottomup::calc_hist_from_model_2D(string file, CvHistogram **objhist, int _vmin, int _vmax)
+// Compute the hue/saturation histogram from the color template.
+bool pf3dBottomup::calc_hist_from_model_2D(const string& file, cv::Mat& histogram, int vmin, int vmax)
 {
-    float max_val = 0.f;
-    float bins[35][10], *curbin;
-    int i, j;
-    float kernFactor=0.1F;
-    IplImage *histmodel = 0, *histmask = 0, *histhue = 0, *histsat = 0, *histval = 0;
-    CvHistogram *hist;
-
-    int dims[]       = {35, 10};
-    float cbRanges[] = {0, 180};
-    float crRanges[] = {0, 255};
-    float* ranges[]  = {cbRanges, crRanges};
-    IplImage* imgs[] = {0, 0};
-
-    auto histMat = cv::imread(file);
-    histmodel = cvCreateImage(cvSize(histMat.cols,histMat.rows),histMat.depth(),histMat.channels());
-    IplImage ipltemp;
-    cvInitImageHeader(&ipltemp, cvSize(histMat.cols, histMat.rows), cvIplDepth(histMat.flags), histMat.channels());
-    cvSetData(&ipltemp, histMat.data, (int)histMat.step[0]);
-    histmodel = &ipltemp;
-    cvCvtColor(histmodel, histmodel, CV_BGR2HSV);
-    histmask = cvCreateImage(cvGetSize(histmodel), 8, 1);
-    histhue = cvCreateImage(cvGetSize(histmodel), 8, 1);
-    histsat = cvCreateImage(cvGetSize(histmodel), 8, 1);
-    histval = cvCreateImage(cvGetSize(histmodel), 8, 1);
-    cvInRangeS(histmodel, cvScalar(0,70,MIN(_vmin,_vmax),0),cvScalar(181,256,MAX(_vmin,_vmax),0), histmask);
-    cvSplit(histmodel, histhue, histsat, histval, 0);
-
-    imgs[0]=histhue; imgs[1]=histsat;
-    hist = cvCreateHist(2, dims, CV_HIST_ARRAY, ranges, CV_HIST_UNIFORM);
-
-    cvCalcHist((IplImage **)imgs, hist, 0, histmask);
-
-    //martim: add some variance to the histogram
-    for(i=0;i<dims[0];i++)
-        for(j=0;j<dims[1];j++)
-            bins[i][j]=0;
-    for(i=0;i<dims[0];i++)
-        for(j=0;j<dims[1];j++){
-            bins[i][j]+=(float)((1+kernFactor)*cvGetReal2D(hist->bins,i,j));
-            //hue e' circular
-            if(i>0) bins[i-1][j]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            else bins[dims[0]-1][j]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            if(i<dims[0]-1) bins[i+1][j]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            else bins[0][j]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            //saturacao nao e' circular
-            if(j>0) bins[i][j-1]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            if(j<dims[1]-1) bins[i][j+1]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            if(j>1) bins[i][j-2]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-            if(j<dims[1]-2) bins[i][j+2]+=(float)(kernFactor*cvGetReal2D(hist->bins,i,j));
-        }
-    for(i=0;i<dims[0];i++)
-        for(j=0;j<dims[1];j++){
-            curbin = (float*)cvPtr2D(hist->bins, i, j);
-            (*curbin) = bins[i][j];
-        }
-    //--end
-
-    cvGetMinMaxHistValue( hist, 0, &max_val, 0, 0 );
-    //cvNormalizeHist(hist, 2500); //tolerancia. 1000 durante o dia (pouca variabilidade); 10000 durante a noite
-    cvConvertScale( hist->bins, hist->bins, max_val ? 255. / max_val : 0., 0 );
-
-    *objhist = hist;
-    cvReleaseImage(&histmask);
-    cvReleaseImage(&histhue);
-}
-
-//normalize grayscale image so that its global max becomes = 255
-void pf3dBottomup::normalize_to_global_max(IplImage *img)
-{
-    int i,j;
-    int step;
-    uchar *data;
-    int pmax=0, max=0;
-    int M=255;
-    int px1=0,numpx1=0,px2=0,numpx2=0;
-
-    step = img->widthStep/sizeof(uchar);
-    data = (uchar *)img->imageData;
-
-    //find global maximum
-    for(i=0 ; i<img->height ; i++)
-        for(j=0 ; j<img->width ; j++)
-            if(data[i*step+j] > max){ pmax=i*step+j; max=data[pmax]; }
-    //max must be big enough
-    if(max > 50){
-        //normalize
-        for(i=0 ; i<img->height ; i++)
-            for(j=0 ; j<img->width ; j++)
-                data[i*step+j] = ((data[i*step+j]*M)/max);
+    cv::Mat model = cv::imread(file);
+    if (model.empty()) {
+        return false;
     }
-}
 
-//segmentation algorithm (local maxima followed by kind of floodfill) on all scale-space levels, joined in one resulting grayscale img
-void pf3dBottomup::scale_space_segmentation(IplImage *img, ScaleSpace *ss, IplImage *result)
-{
-    int pmax=0;
-    int l,i,j,si,sj,aux;
-    int r=1;
-    IplImage *outgray, *outfloat, *floodmask;
-    float *data;
-    int step;
-    uchar *maxdata;
-    int maxstep;
+    cv::Mat modelMask;
+    cv::cvtColor(model, model, cv::COLOR_BGR2HSV);
+    cv::inRange(model, cv::Scalar(0, 70, std::min(vmin, vmax)),
+                cv::Scalar(181, 256, std::max(vmin, vmax)), modelMask);
 
-    step = img->widthStep/sizeof(uchar);
+    const int bins[] = {35, 10};
+    const int channels[] = {0, 1};
+    const float hueRange[] = {0, 180};
+    const float saturationRange[] = {0, 255};
+    const float* ranges[] = {hueRange, saturationRange};
+    cv::Mat counts;
+    cv::calcHist(&model, 1, channels, modelMask, counts, 2, bins, ranges);
 
-    outgray = cvCreateImage(cvGetSize(img), 8, 1);
-    outfloat = cvCreateImage(cvGetSize(img), IPL_DEPTH_32F, 1);
-    floodmask = cvCreateImage(cvGetSize(result), 8, 1 );
-
-    cvZero(result);
-
-    // For each level... do segmentation
-    for(l=0 ; l < ss->GetLevels() ; l++){
-        int thres = 128; //maximos so acima deste valor...
-        int max = 0;
-        cvZero(floodmask);
-
-        outfloat->imageData = (char*)(ss->GetLevel(l));
-
-        //aux
-        cvConvert(outfloat, outgray);
-        data = (float *)outfloat->imageData;
-        step = outfloat->widthStep/sizeof(float);
-        maxdata = (uchar *)outgray->imageData;
-        maxstep = outgray->widthStep/sizeof(uchar);
-
-        //localmaxima v2
-        for(i=r;i<img->height-r;i++){
-            for(j=r;j<img->width-r;j++){
-                //maximos so a partir de threshold. todo: T depende da variancia!
-                if(data[i*step+j] < thres){ maxdata[i*maxstep+j]=0; continue; }
-
-                //3x3 window
-                for(si=i-r,aux=0 ; si<=i+r && !aux ; si++)
-                    for(sj=j-r ; sj<=j+r ; sj++)
-                        if(!(si==i && sj==j) && data[i*step+j] <= data[si*step+sj]){ 
-                            maxdata[i*maxstep+j]=0; aux=1; break; 
-                        }
-
-                //em cada maximo: FloodFill
-                if(!aux){
-                    float T=80; //data[i*step+j]*0.8;
-                    cvFloodFill2(outfloat, cvPoint(j,i), cvScalar(255), 
-                            cvScalar(T), cvScalar(T), NULL, 
-                            4+(255<<8)+CV_FLOODFILL_MASK_ONLY+CV_FLOODFILL_FIXED_RANGE,                                 floodmask);
+    // Smooth hue circularly and saturation without wrapping across its endpoints.
+    const float kernelFactor = 0.1f;
+    histogram = cv::Mat::zeros(bins[0], bins[1], CV_32F);
+    for (int h = 0; h < bins[0]; ++h) {
+        for (int s = 0; s < bins[1]; ++s) {
+            const float count = counts.at<float>(h, s);
+            histogram.at<float>(h, s) += (1 + kernelFactor) * count;
+            histogram.at<float>((h + bins[0] - 1) % bins[0], s) += kernelFactor * count;
+            histogram.at<float>((h + 1) % bins[0], s) += kernelFactor * count;
+            for (int step : {-2, -1, 1, 2}) {
+                if (s + step >= 0 && s + step < bins[1]) {
+                    histogram.at<float>(h, s + step) += kernelFactor * count;
                 }
             }
         }
-        cvOr(floodmask, result, result, 0);
-        //--end
     }
 
-    cvReleaseImage(&floodmask);
-    cvReleaseImage(&outfloat);
-    cvReleaseImage(&outgray);
+    double maximum;
+    cv::minMaxLoc(histogram, nullptr, &maximum);
+    if (maximum > 0) {
+        histogram.convertTo(histogram, -1, 255.0 / maximum);
+    }
+    return true;
 }
 
-//guess 3D position of object from segmentation (assuming it is a ball). returns number of objects
-int pf3dBottomup::object_localization_simple(IplImage *segm, ObjectModel *model, CameraModel *camera)
+void pf3dBottomup::normalize_to_global_max(cv::Mat& img)
 {
-    CvMemStorage* storage = cvCreateMemStorage(0);
-    CvSeq* contours = 0;
-    CvMoments moments;
-    CvPoint center;
-    double raio=0.03;
-    double m00,m01,m10,area;
-    double fx,fy,cx,cy;
-    int i,j,count=0;
-
-    fx=camera->fx; fy=camera->fy; cx=camera->cx; cy=camera->cy;
-    raio = model->raio_esfera;
-
-    //careful! "segm" image will change...
-    cvFindContours( segm, storage, &contours, sizeof(CvContour), CV_RETR_CCOMP, CV_CHAIN_APPROX_SIMPLE, cvPoint(0,0) ); 
-
-    while(contours)
-    {
-        area = fabs(cvContourArea( contours, CV_WHOLE_SEQ ));
-        if(area>300.0 * segm->width/640){ //threshold area ---> depends on image size....
-            double uu,vv,raiopx,xx,yy,zz;
-
-            cvMoments(contours,&moments,0);
-            m00 = cvGetSpatialMoment( &moments, 0, 0);
-            m10 = cvGetSpatialMoment( &moments, 1, 0);
-            m01 = cvGetSpatialMoment( &moments, 0, 1);
-            uu = m10/m00;
-            vv = m01/m00;
-            center = cvPoint((int)uu, (int)vv);
-            raiopx = sqrt(1.0*area/PI);
-            zz = raio/( ((uu+raiopx-cx)/fx)-((uu-cx)/fx) ); //usar eixo vv tb? media
-            xx = zz*(uu-cx)/fx;
-            yy = zz*(vv-cy)/fy;
-
-            cvmSet(model->particles,0,count, xx*1000);
-            cvmSet(model->particles,1,count, yy*1000);
-            cvmSet(model->particles,2,count, zz*1000);
-
-            count++;
+    double maximum;
+    cv::minMaxLoc(img, nullptr, &maximum);
+    const int maxPixel = static_cast<int>(maximum);
+    if (maxPixel > 50) {
+        for (int row = 0; row < img.rows; ++row) {
+            auto* pixels = img.ptr<uchar>(row);
+            for (int col = 0; col < img.cols; ++col) {
+                pixels[col] = pixels[col] * 255 / maxPixel;
+            }
         }
-        contours = contours->h_next;
+    }
+}
+
+void pf3dBottomup::scale_space_segmentation(cv::Size size, ScaleSpace* ss, cv::Mat& result)
+{
+    const cv::Size maskSize(size.width + 2, size.height + 2);
+    result = cv::Mat::zeros(maskSize, CV_8U);
+    cv::Mat floodMask(maskSize, CV_8U);
+    for (int level = 0; level < ss->GetLevels(); ++level) {
+        const cv::Mat values(size, CV_32F, ss->GetLevel(level));
+        floodMask.setTo(0);
+        floodMask.row(0).setTo(1);
+        floodMask.row(maskSize.height - 1).setTo(1);
+        floodMask.col(0).setTo(1);
+        floodMask.col(maskSize.width - 1).setTo(1);
+
+        for (int row = 1; row < size.height - 1; ++row) {
+            for (int col = 1; col < size.width - 1; ++col) {
+                const float value = values.at<float>(row, col);
+                if (value < 128) {
+                    continue;
+                }
+
+                bool isMaximum = true;
+                for (int dy = -1; dy <= 1 && isMaximum; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if ((dx != 0 || dy != 0) && value <= values.at<float>(row + dy, col + dx)) {
+                            isMaximum = false;
+                            break;
+                        }
+                    }
+                }
+                if (isMaximum) {
+                    adaptiveFloodFill(values, cv::Point(col, row), 80, floodMask);
+                }
+            }
+        }
+        cv::bitwise_or(floodMask, result, result);
+    }
+}
+
+// Guess the 3D position of each segmented ball.
+int pf3dBottomup::object_localization_simple(const cv::Mat& segm, ObjectModel* model, CameraModel* camera)
+{
+    std::vector<std::vector<cv::Point>> contours;
+    std::vector<cv::Vec4i> hierarchy;
+    cv::findContours(segm, contours, hierarchy, cv::RETR_CCOMP, cv::CHAIN_APPROX_SIMPLE);
+
+    int count = 0;
+    for (int i = contours.empty() ? -1 : 0; i >= 0 && count < _nParticles; i = hierarchy[i][0]) {
+        const auto& contour = contours[i];
+        const double area = cv::contourArea(contour);
+        if (area <= 300.0 * segm.cols / 640) {
+            continue;
+        }
+        const cv::Moments moments = cv::moments(contour);
+        const double u = moments.m10 / moments.m00;
+        const double v = moments.m01 / moments.m00;
+        const double radius = std::sqrt(area / PI);
+        const double z = model->raio_esfera / (((u + radius - camera->cx) / camera->fx)
+                                                - ((u - camera->cx) / camera->fx));
+        model->particles.at<float>(0, count) = z * (u - camera->cx) / camera->fx * 1000;
+        model->particles.at<float>(1, count) = z * (v - camera->cy) / camera->fy * 1000;
+        model->particles.at<float>(2, count) = z * 1000;
+        ++count;
     }
 
-    // generate particles (fill the rest of particle vector with scattered versions of the measured ones)
-    for(i=0 , j=count ; i<count ; i++)
-        for( ; j<count+(i+1)*(_nParticles-count)/count ; j++){
-            cvmSet(model->particles,0,j, cvmGet(model->particles,0,i)+SCATTER(30));
-            cvmSet(model->particles,1,j, cvmGet(model->particles,1,i)+SCATTER(30));
-            cvmSet(model->particles,2,j, cvmGet(model->particles,2,i)+SCATTER(50));
+    // Fill the remaining particle slots with scattered versions of the measurements.
+    for (int i = 0, j = count; i < count; ++i) {
+        for (; j < count + (i + 1) * (_nParticles - count) / count; ++j) {
+            model->particles.at<float>(0, j) = model->particles.at<float>(0, i) + SCATTER(30);
+            model->particles.at<float>(1, j) = model->particles.at<float>(1, i) + SCATTER(30);
+            model->particles.at<float>(2, j) = model->particles.at<float>(2, i) + SCATTER(50);
         }
-
-    cvReleaseMemStorage( &storage );
+    }
 
     return count;
 }
-
-
-

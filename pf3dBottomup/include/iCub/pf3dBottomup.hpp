@@ -19,14 +19,7 @@
 #include <yarp/sig/all.h>
 #include <iCub/ScaleSpace.h>
 
-#ifdef _CH_
-#pragma package <opencv>
-#endif
-#ifndef _EiC
-#include <opencv2/opencv.hpp>
-#include <opencv2/core/types_c.h>
-#include <opencv2/imgproc/imgproc_c.h>
-#endif
+#include <opencv2/core.hpp>
 
 // my definitions
 #define PI 3.1415926535897932384626433832795
@@ -75,8 +68,8 @@ typedef struct ObjectModel
     float prob_particles[NUM_POSES];
 */
     double raio_esfera;
-    CvHistogram *hist;
-    CvMat *particles;
+    cv::Mat hist;
+    cv::Mat particles;
 }ObjectModel;
 
 
@@ -110,13 +103,13 @@ CameraModel _camera;
 ObjectModel _object_model;
 
 ScaleSpace ss;
-IplImage *image, *infloat, *hsv, *hue, *sat, *val, *mask, *backproject, *backprojectmask2;
+cv::Mat image, infloat, hsv, mask, backproject, backprojectmask2;
 
 
-void calc_hist_from_model_2D(string file, CvHistogram **objhist, int _vmin, int _vmax);
-void normalize_to_global_max(IplImage *img);
-void scale_space_segmentation(IplImage *img, ScaleSpace *ss, IplImage *result);
-int object_localization_simple(IplImage *segm, ObjectModel *model, CameraModel *camera);
+bool calc_hist_from_model_2D(const string& file, cv::Mat& histogram, int _vmin, int _vmax);
+void normalize_to_global_max(cv::Mat& img);
+void scale_space_segmentation(cv::Size size, ScaleSpace *ss, cv::Mat& result);
+int object_localization_simple(const cv::Mat& segm, ObjectModel *model, CameraModel *camera);
 
 
 public:
@@ -132,7 +125,4 @@ virtual bool updateModule();                //member that is repeatedly called b
 };
 
 
-// changed functions
-void cvFloodFill2( CvArr* arr, CvPoint seed_point, CvScalar newVal, CvScalar lo_diff, CvScalar up_diff, CvConnectedComp* comp, int flags, CvArr* maskarr );
-
-
+void adaptiveFloodFill(const cv::Mat& image, cv::Point seed, float threshold, cv::Mat& mask);

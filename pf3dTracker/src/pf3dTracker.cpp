@@ -72,8 +72,7 @@
 #include <sstream>
 #include <utility>
 
-#include <opencv2/highgui/highgui.hpp>
-#include <opencv2/core/core_c.h>
+#include <opencv2/imgcodecs.hpp>
 
 #include <yarp/os/Log.h>
 #include <yarp/os/LogStream.h>
@@ -87,7 +86,7 @@ using namespace yarp::os;
 using namespace yarp::sig;
 using namespace yarp::cv;
 
-void printMat(CvMat* A);
+void printMat(cv::Mat& A);
 
 //constructor
 PF3DTracker::PF3DTracker()
@@ -124,45 +123,45 @@ bool PF3DTracker::configure(ResourceFinder &rf)
     fillLut(_lut);
 
     srand((unsigned int)time(0)); //make sure random numbers are really random.
-    rngState = cvRNG(rand());
+    rngState = cv::RNG(rand());
 
     //allocate some memory and initialize some data structures for colour histograms.
     int dimensions;
     dimensions=3;
     int sizes[3]={YBins,UBins,VBins};
-    _modelHistogramMat=cvCreateMatND(dimensions, sizes, CV_32FC1);
-    if(_modelHistogramMat==0)
+    _modelHistogramMat.create(dimensions, sizes, CV_32FC1);
+    if(_modelHistogramMat.empty())
     {
         yWarning("PF3DTracker::open - I wasn\'t able to allocate memory for _modelHistogramMat.");
         quit =true;
     }
-    _innerHistogramMat=cvCreateMatND(dimensions, sizes, CV_32FC1);
-    if(_innerHistogramMat==0)
+    _innerHistogramMat.create(dimensions, sizes, CV_32FC1);
+    if(_innerHistogramMat.empty())
     {
         yWarning("PF3DTracker::open - I wasn\'t able to allocate memory for _innerHistogramMat.");
         quit =true;
     }
-    _outerHistogramMat=cvCreateMatND(dimensions, sizes, CV_32FC1);
-    if(_outerHistogramMat==0)
+    _outerHistogramMat.create(dimensions, sizes, CV_32FC1);
+    if(_outerHistogramMat.empty())
     {
         yWarning("PF3DTracker::open - I wasn\'t able to allocate memory for _outerHistogramMat.");
         quit =true;
     }
 
-    _model3dPointsMat=cvCreateMat(3, 2*nPixels, CV_32FC1);
-    if(_model3dPointsMat==0)
+    _model3dPointsMat.create(3, 2*nPixels, CV_32FC1);
+    if(_model3dPointsMat.empty())
     {
         yWarning("PF3DTracker::open - I wasn\'t able to allocate memory for _model3dPointsMat.");
         quit =true;
     }
-    _points2Mat=cvCreateMat(3, 2*nPixels, CV_32FC1);
-    if(_points2Mat==0)
+    _points2Mat.create(3, 2*nPixels, CV_32FC1);
+    if(_points2Mat.empty())
     {
         yWarning("PF3DTracker::open - I wasn\'t able to allocate memory for _points2Mat.");
         quit =true;
     }
-    _tempMat=cvCreateMat(3, 2*nPixels, CV_32FC1);
-    if(_tempMat==0)
+    _tempMat.create(3, 2*nPixels, CV_32FC1);
+    if(_tempMat.empty())
     {
         yWarning("PF3DTracker::open - I wasn\'t able to allocate memory for _tempMat.");
         quit =true;
@@ -407,14 +406,14 @@ bool PF3DTracker::configure(ResourceFinder &rf)
     if((_trackedObjectType=="sphere") && (_circleVisualizationMode==1))
     {
         //create _visualization3dPointsMat and fill it with the average between outer and inner 3D points.
-        _visualization3dPointsMat=cvCreateMat( 3, 2*nPixels, CV_32FC1 );
+        _visualization3dPointsMat.create( 3, 2*nPixels, CV_32FC1 );
         //only the first half of this matrix is used. the second part can be full of rubbish (not zeros, I guess).
-        cvSet(_visualization3dPointsMat,(cvScalar(1)));
+        _visualization3dPointsMat.setTo(1);
         for(row=0;row<3;row++)
         {
             for(column=0;column<nPixels;column++)
             {
-                ((float*)(_visualization3dPointsMat->data.ptr + _visualization3dPointsMat->step*row))[column]=(((float*)(_model3dPointsMat->data.ptr + _model3dPointsMat->step*row))[column]+((float*)(_model3dPointsMat->data.ptr + _model3dPointsMat->step*row))[column+nPixels])/2;
+                _visualization3dPointsMat.at<float>(row, column)=(_model3dPointsMat.at<float>(row, column)+_model3dPointsMat.at<float>(row, column+nPixels))/2;
             }
         }
     }
@@ -430,7 +429,7 @@ bool PF3DTracker::configure(ResourceFinder &rf)
     motionModelMatrix = rf.findFile("motionModelMatrix");
 
     //allocate space for the _A matrix. 32bit floats, one channel.
-    _A=cvCreateMat(7,7,CV_32FC1);
+    _A.create(7,7,CV_32FC1);
     failure=readMotionModelMatrix(_A, motionModelMatrix);
     if(failure)
     {
@@ -439,55 +438,44 @@ bool PF3DTracker::configure(ResourceFinder &rf)
     }
 
     //allocate memory for the particles;
-    _particles=cvCreateMat(7,_nParticles,CV_32FC1);
+    _particles.create(7,_nParticles,CV_32FC1);
     //fill the memory with zeros, so that valgrind won't complain.
-    cvSetZero(_particles);
+    _particles.setTo(0);
 
     //define ways of accessing the particles:
-    _particles1 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles1, 1, _nParticles, CV_32FC1, _particles->data.ptr, _particles->step );
-    _particles2 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles2, 1, _nParticles, CV_32FC1, _particles->data.ptr + _particles->step*1, _particles->step );
-    _particles3 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles3, 1, _nParticles, CV_32FC1, _particles->data.ptr + _particles->step*2, _particles->step );
-    _particles4 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles4, 1, _nParticles, CV_32FC1, _particles->data.ptr + _particles->step*3, _particles->step );
-    _particles5 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles5, 1, _nParticles, CV_32FC1, _particles->data.ptr + _particles->step*4, _particles->step );
-    _particles6 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles6, 1, _nParticles, CV_32FC1, _particles->data.ptr + _particles->step*5, _particles->step );
-    _particles7 = cvCreateMatHeader( 1,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles7, 1, _nParticles, CV_32FC1, _particles->data.ptr + _particles->step*6, _particles->step );
-    _particles1to6 = cvCreateMatHeader( 6,_nParticles, CV_32FC1);
-    cvInitMatHeader( _particles1to6, 6, _nParticles, CV_32FC1, _particles->data.ptr, _particles->step );
+    _particles1 = _particles.row(0);
+    _particles2 = _particles.row(1);
+    _particles3 = _particles.row(2);
+    _particles4 = _particles.row(3);
+    _particles5 = _particles.row(4);
+    _particles6 = _particles.row(5);
+    _particles7 = _particles.row(6);
+    _particles1to6 = _particles.rowRange(0, 6);
 
     //allocate memory for the "new" particles;
-    _newParticles=cvCreateMat(7,_nParticles,CV_32FC1);
-    _newParticles1to6 = cvCreateMatHeader( 6,_nParticles, CV_32FC1);
-    cvInitMatHeader( _newParticles1to6, 6, _nParticles, CV_32FC1, _newParticles->data.ptr, _newParticles->step );
+    _newParticles.create(7,_nParticles,CV_32FC1);
+    _newParticles1to6 = _newParticles.rowRange(0, 6);
 
     //allocate memory for "noise"
-    _noise=cvCreateMat(6,_nParticles,CV_32FC1);
-    cvSetZero(_noise);
-    _noise1 = cvCreateMatHeader( 3,_nParticles, CV_32FC1);
-    cvInitMatHeader( _noise1, 3, _nParticles, CV_32FC1, _noise->data.ptr, _noise->step );
-    cvSetZero(_noise1);
-    _noise2 = cvCreateMatHeader( 3,_nParticles, CV_32FC1);
-    cvInitMatHeader( _noise2, 3, _nParticles, CV_32FC1, _noise->data.ptr + _noise->step*3, _noise->step );
-    cvSetZero(_noise2);
+    _noise.create(6,_nParticles,CV_32FC1);
+    _noise.setTo(0);
+    _noise1 = _noise.rowRange(0, 3);
+    _noise1.setTo(0);
+    _noise2 = _noise.rowRange(3, 6);
+    _noise2.setTo(0);
 
     //resampling-related stuff.
-    _nChildren = cvCreateMat(1,_nParticles,CV_32FC1);
-    _label     = cvCreateMat(1,_nParticles,CV_32FC1);
-    _ramp      = cvCreateMat(1,_nParticles,CV_32FC1);
-    _u         = cvCreateMat(1,_nParticles,CV_32FC1);
+    _nChildren.create(1,_nParticles,CV_32FC1);
+    _label.create(1,_nParticles,CV_32FC1);
+    _ramp.create(1,_nParticles,CV_32FC1);
+    _u.create(1,_nParticles,CV_32FC1);
 
-    _cumWeight =cvCreateMat(1,_nParticles+1,CV_32FC1);
+    _cumWeight.create(1,_nParticles+1,CV_32FC1);
 
     int count;
     for(count=0;count<_nParticles;count++)
     {
-        ((float*)(_ramp->data.ptr))[count]=(float)count+1.0F;
+        _ramp.at<float>(0, count)=(float)count+1.0F;
     }
 
     temp = botConfig.check("saveImagesWithOpencv",
@@ -517,50 +505,42 @@ bool PF3DTracker::configure(ResourceFinder &rf)
 
         //initialize X
         mean=(float)_initialX;
-        cvRandArr( &rngState, _particles1, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
+        rngState.fill(_particles1, cv::RNG::NORMAL, mean, _accelStDev);
         //initialize Y
         mean=(float)_initialY;
-        cvRandArr( &rngState, _particles2, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
+        rngState.fill(_particles2, cv::RNG::NORMAL, mean, _accelStDev);
         //initialize Z
         mean=(float)_initialZ;
-        cvRandArr( &rngState, _particles3, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
+        rngState.fill(_particles3, cv::RNG::NORMAL, mean, _accelStDev);
         //initialize VX
         mean=0;
-        cvRandArr( &rngState, _particles4, CV_RAND_NORMAL, cvScalar(mean), cvScalar(velocityStDev));
+        rngState.fill(_particles4, cv::RNG::NORMAL, mean, velocityStDev);
         //initialize VY
-        cvRandArr( &rngState, _particles5, CV_RAND_NORMAL, cvScalar(mean), cvScalar(velocityStDev));
+        rngState.fill(_particles5, cv::RNG::NORMAL, mean, velocityStDev);
         //initialize VZ
-        cvRandArr( &rngState, _particles6, CV_RAND_NORMAL, cvScalar(mean), cvScalar(velocityStDev));
+        rngState.fill(_particles6, cv::RNG::NORMAL, mean, velocityStDev);
     }
 
     downsampler=0; //this thing is used to send less data to the plotter
 
     //Matrices-related stuff.
     //connect headers to data, allocate space...
-    _rzMat = cvCreateMat(3, 3, CV_32FC1);
-    _ryMat = cvCreateMat(3, 3, CV_32FC1);
-    _uv = cvCreateMat(2,2*nPixels, CV_32FC1);
+    _rzMat.create(3, 3, CV_32FC1);
+    _ryMat.create(3, 3, CV_32FC1);
+    _uv.create(2,2*nPixels, CV_32FC1);
 
-    _tempMat1 = cvCreateMatHeader( 1,2*nPixels, CV_32FC1);
-    cvInitMatHeader( _tempMat1, 1, 2*nPixels, CV_32FC1,_tempMat->data.ptr, _tempMat->step ); 
+    _tempMat1 = _tempMat.row(0);
 
-    _tempMat2 = cvCreateMatHeader( 1,2*nPixels, CV_32FC1);
-    cvInitMatHeader( _tempMat2, 1, 2*nPixels, CV_32FC1, _tempMat->data.ptr+_tempMat->step*1, _tempMat->step ); //FUNZIONA? ??? !!!
+    _tempMat2 = _tempMat.row(1);
 
-    _tempMat3 = cvCreateMatHeader( 1,2*nPixels, CV_32FC1);
-    cvInitMatHeader( _tempMat3, 1, 2*nPixels, CV_32FC1, _tempMat->data.ptr+_tempMat->step*2, _tempMat->step ); //FUNZIONA? ??? !!!
+    _tempMat3 = _tempMat.row(2);
 
-    _p2Mat1 = cvCreateMatHeader( 1,2*nPixels, CV_32FC1);
-    cvInitMatHeader( _p2Mat1, 1, 2*nPixels, CV_32FC1, _points2Mat->data.ptr ); //FUNZIONA? ??? !!!
-    _p2Mat3 = cvCreateMatHeader( 1,2*nPixels, CV_32FC1);
-    cvInitMatHeader( _p2Mat3, 1, 2*nPixels, CV_32FC1, _points2Mat->data.ptr+_points2Mat->step*2, _points2Mat->step ); //FUNZIONA? ??? !!!
+    _p2Mat1 = _points2Mat.row(0);
+    _p2Mat3 = _points2Mat.row(2);
 
-    _drawingMat=cvCreateMat(3, 2*nPixels, CV_32FC1);
-    _projectionMat=cvCreateMat(2, 3, CV_32FC1);
+    _drawingMat.create(3, 2*nPixels, CV_32FC1);
+    _projectionMat.create(2, 3, CV_32FC1);
 
-    _xyzMat1 = cvCreateMatHeader(1,2*nPixels,CV_32FC1);
-    _xyzMat2 = cvCreateMatHeader(1,2*nPixels,CV_32FC1);
-    _xyzMat3 = cvCreateMatHeader(1,2*nPixels,CV_32FC1);
 
     //testOpenCv(); //Used to test stuff.
 
@@ -603,14 +583,11 @@ bool PF3DTracker::configure(ResourceFinder &rf)
         _perspectiveCx=_perspectiveCx*(float)widthRatio;
         _perspectiveCy=_perspectiveCy*(float)heightRatio;
 
-        _rawImage = cvCreateImage(cvSize(_yarpImage->width(),_yarpImage->height()),IPL_DEPTH_8U, 3); //This allocates space for the image.
-        _transformedImage = cvCreateImage(cvSize(_yarpImage->width(),_yarpImage->height()),IPL_DEPTH_8U, 3); //This allocates space for the image.
-        toCvMat(*_yarpImage).copyTo(cv::cvarrToMat(_rawImage));        
+        _rawImage.create(_yarpImage->height(), _yarpImage->width(), CV_8UC3);
+        _transformedImage.create(_yarpImage->height(), _yarpImage->width(), CV_8UC3);
+        toCvMat(*_yarpImage).copyTo(_rawImage);
 
-        rgbToYuvBinImageLut(_rawImage,_transformedImage,_lut);
-
-        //allocate space for the transformed image.
-        _transformedImage = cvCreateImage(cvSize(_yarpImage->width(),_yarpImage->height()),IPL_DEPTH_8U,3);
+        rgbToYuvBinMatLut(_rawImage,_transformedImage,_lut);
 
         _framesNotTracking=0;
         _frameCounter=1;
@@ -647,14 +624,11 @@ bool PF3DTracker::close()
     _outputParticlePort.close();
     _outputAttentionPort.close();
 
-    if (_A != NULL)
-        cvReleaseMat(&_A);
+    _A.release();
 
-    if (_particles != NULL)
-        cvReleaseMat(&_particles);
+    _particles.release();
 
-    if (_newParticles != NULL)
-        cvReleaseMat(&_newParticles);
+    _newParticles.release();
 
     return true;
 }
@@ -706,13 +680,13 @@ bool PF3DTracker::updateModule()
         {
             if(_colorTransfPolicy==0)
             {
-                evaluateHypothesisPerspective(_model3dPointsMat,(float)cvmGet(_particles,0,count),(float)cvmGet(_particles,1,count),(float)cvmGet(_particles,2,count),_modelHistogramMat,_transformedImage,_perspectiveFx,_perspectiveFy, _perspectiveCx,_perspectiveCy,_inside_outside_difference_weight,likelihood);
+                evaluateHypothesisPerspective(_model3dPointsMat,_particles.at<float>(0, count),_particles.at<float>(1, count),_particles.at<float>(2, count),_modelHistogramMat,_transformedImage,_perspectiveFx,_perspectiveFy, _perspectiveCx,_perspectiveCy,_inside_outside_difference_weight,likelihood);
             }
             else
             {
                 if(_colorTransfPolicy==1)
                 {
-                  evaluateHypothesisPerspectiveFromRgbImage(_model3dPointsMat,(float)cvmGet(_particles,0,count),(float)cvmGet(_particles,1,count),(float)cvmGet(_particles,2,count),_modelHistogramMat,_rawImage,_perspectiveFx,_perspectiveFy, _perspectiveCx,_perspectiveCy,_inside_outside_difference_weight,likelihood);
+                  evaluateHypothesisPerspectiveFromRgbImage(_model3dPointsMat,_particles.at<float>(0, count),_particles.at<float>(1, count),_particles.at<float>(2, count),_modelHistogramMat,_rawImage,_perspectiveFx,_perspectiveFy, _perspectiveCx,_perspectiveCy,_inside_outside_difference_weight,likelihood);
                 }
                 else
                 {
@@ -721,7 +695,7 @@ bool PF3DTracker::updateModule()
                 }
             }
     
-            cvmSet(_particles,6,count,likelihood);
+            _particles.at<float>(6, count) = likelihood;
             sumLikelihood+=likelihood;
             if(likelihood>maxLikelihood)
             {
@@ -733,9 +707,9 @@ bool PF3DTracker::updateModule()
     
         if(maxIndex!=-1)
         {
-            maxX=(float)cvmGet(_particles,0,maxIndex);
-            maxY=(float)cvmGet(_particles,1,maxIndex);
-            maxZ=(float)cvmGet(_particles,2,maxIndex);
+            maxX=_particles.at<float>(0, maxIndex);
+            maxY=_particles.at<float>(1, maxIndex);
+            maxZ=_particles.at<float>(2, maxIndex);
         }
         else
         {
@@ -788,29 +762,29 @@ bool PF3DTracker::updateModule()
             velocityStDev=0; //warning ??? !!! I'm setting parameters for the dynamic model here.
     
             mean=(float)_initialX;
-            cvRandArr( &rngState, _particles1, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
+            rngState.fill(_particles1, cv::RNG::NORMAL, mean, _accelStDev);
             //initialize Y
             mean=(float)_initialY;
-            cvRandArr( &rngState, _particles2, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
+            rngState.fill(_particles2, cv::RNG::NORMAL, mean, _accelStDev);
             //initialize Z
             mean=(float)_initialZ;
-            cvRandArr( &rngState, _particles3, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
+            rngState.fill(_particles3, cv::RNG::NORMAL, mean, _accelStDev);
             //initialize VX
             mean=0;
-            cvRandArr( &rngState, _particles4, CV_RAND_NORMAL, cvScalar(mean), cvScalar(velocityStDev));
+            rngState.fill(_particles4, cv::RNG::NORMAL, mean, velocityStDev);
             //initialize VY
-            cvRandArr( &rngState, _particles5, CV_RAND_NORMAL, cvScalar(mean), cvScalar(velocityStDev));
+            rngState.fill(_particles5, cv::RNG::NORMAL, mean, velocityStDev);
             //initialize VZ
-            cvRandArr( &rngState, _particles6, CV_RAND_NORMAL, cvScalar(mean), cvScalar(velocityStDev));
+            rngState.fill(_particles6, cv::RNG::NORMAL, mean, velocityStDev);
 
             _framesNotTracking=0;
 
             weightedMeanX=weightedMeanY=weightedMeanZ=0.0;    // UGO: they should be zeroed before accumulation
             for(count=0;count<_nParticles;count++)
             {
-                weightedMeanX+=(float)cvmGet(_particles,0,count);
-                weightedMeanY+=(float)cvmGet(_particles,1,count);
-                weightedMeanZ+=(float)cvmGet(_particles,2,count);
+                weightedMeanX+=_particles.at<float>(0, count);
+                weightedMeanY+=_particles.at<float>(1, count);
+                weightedMeanZ+=_particles.at<float>(2, count);
             }
             weightedMeanX/=_nParticles;
             weightedMeanY/=_nParticles;
@@ -838,10 +812,10 @@ bool PF3DTracker::updateModule()
             weightedMeanZ=0.0;
             for(count=0;count<_nParticles;count++)
             {
-                cvmSet(_particles,6,count,(cvmGet(_particles,6,count)/sumLikelihood));
-                weightedMeanX+=(float)(cvmGet(_particles,0,count)*cvmGet(_particles,6,count));
-                weightedMeanY+=(float)(cvmGet(_particles,1,count)*cvmGet(_particles,6,count));
-                weightedMeanZ+=(float)(cvmGet(_particles,2,count)*cvmGet(_particles,6,count));
+                _particles.at<float>(6, count) = (_particles.at<float>(6, count)/sumLikelihood);
+                weightedMeanX+=(float)(_particles.at<float>(0, count)*_particles.at<float>(6, count));
+                weightedMeanY+=(float)(_particles.at<float>(1, count)*_particles.at<float>(6, count));
+                weightedMeanZ+=(float)(_particles.at<float>(2, count)*_particles.at<float>(6, count));
             }
 
             //*****************************************
@@ -890,14 +864,14 @@ bool PF3DTracker::updateModule()
                 //TODO:CHECK that copying the whole thing creates no problems.
                 //I think I used to copy only 6 lines to make it faster.
                 //ippsCopy_32f(&_particles[0][0], &_newParticles[0][0], 6*_nParticles);
-                cvCopy(_particles,_newParticles);
+                _particles.copyTo(_newParticles);
             }
 
             //the "good" particles now are in _newParticles
             //******************************************
             //APPLY THE MOTION MODEL: 1.APPLY THE MATRIX
             //******************************************
-            cvMatMul(_A,_newParticles,_particles);
+            cv::gemm(_A, _newParticles, 1.0, cv::noArray(), 0.0, _particles);
 
             //the "good" particles now are in _particles
             //********************************************************
@@ -905,32 +879,31 @@ bool PF3DTracker::updateModule()
             //********************************************************
             mean = 0; //NEW
             //cout<<"Noise generation parameters: mean= "<<mean<<", accelStDev= "<<_accelStDev<<endl;
-            //cout<<"_noise1 before generation: "<<((float*)(_noise1->data.ptr + _noise->step*0))[0]<<endl;
-            cvRandArr( &rngState, _noise1, CV_RAND_NORMAL, cvScalar(mean), cvScalar(_accelStDev));
-            //cout<<"_noise1 after generation: "<<((float*)(_noise1->data.ptr + _noise->step*0))[0]<<endl;
 
-            cvCopy(_noise1,_noise2);
-            cvConvertScale( _noise1, _noise1, 0.5, 0 );//influence on the position is half that on speed.
-            //cout<<"_noise1 after rescaling: "<<((float*)(_noise1->data.ptr + _noise->step*0))[0]<<endl;
+            rngState.fill(_noise1, cv::RNG::NORMAL, mean, _accelStDev);
 
-            //cout<<"_noise2 after generation: "<<((float*)(_noise2->data.ptr + _noise->step*0))[0]<<endl;
+
+            _noise1.copyTo(_noise2);
+            _noise1.convertTo(_noise1, -1, 0.5);//influence on the position is half that on speed.
+
+
             
-            //cout<<"First element of _particles before addition of noise: "<<((float*)(_particles->data.ptr + _particles->step*0))[0]<<endl;
-            cvAdd(_particles1to6,_noise,_particles1to6);//sum the influence of the noise to the previous status
-            //cout<<"First element of _particles after addition of noise: "<<((float*)(_particles->data.ptr + _particles->step*0))[0]<<endl;
+            //cout<<"First element of _particles before addition of noise: "<<_particles.at<float>(0, 0)<<endl;
+            cv::add(_particles1to6, _noise,_particles1to6);//sum the influence of the noise to the previous status
+            //cout<<"First element of _particles after addition of noise: "<<_particles.at<float>(0, 0)<<endl;
 
         //------------------------------------------------------------martim
         // get particles from input
         if(_numParticlesReceived > 0){
             int topdownParticles = _nParticles - _numParticlesReceived;
             for(count=0 ; count<_numParticlesReceived ; count++){
-                cvmSet(_particles,0,topdownParticles+count, (particleInput->get(1+count*3+0)).asFloat64());
-                cvmSet(_particles,1,topdownParticles+count, (particleInput->get(1+count*3+1)).asFloat64());
-                cvmSet(_particles,2,topdownParticles+count, (particleInput->get(1+count*3+2)).asFloat64());
-                cvmSet(_particles,3,topdownParticles+count, 0);
-                cvmSet(_particles,4,topdownParticles+count, 0);
-                cvmSet(_particles,5,topdownParticles+count, 0);
-                cvmSet(_particles,6,topdownParticles+count, 0.8); //??
+                _particles.at<float>(0, topdownParticles+count) = (particleInput->get(1+count*3+0)).asFloat64();
+                _particles.at<float>(1, topdownParticles+count) = (particleInput->get(1+count*3+1)).asFloat64();
+                _particles.at<float>(2, topdownParticles+count) = (particleInput->get(1+count*3+2)).asFloat64();
+                _particles.at<float>(3, topdownParticles+count) = 0;
+                _particles.at<float>(4, topdownParticles+count) = 0;
+                _particles.at<float>(5, topdownParticles+count) = 0;
+                _particles.at<float>(6, topdownParticles+count) = 0.8; //??
             }
             //num_bottomup_objects=(particleInput->get(1+count*3)).asInt32();
         }
@@ -1012,15 +985,15 @@ bool PF3DTracker::updateModule()
         tempVector.resize(5);
         if(maxLikelihood>_likelihoodThreshold)
         {
-            tempVector(0) = (meanU-_rawImage->width/2)/(_rawImage->width/2)/1.5; //X=(U-width/2) / width
-            tempVector(1) = (meanV-_rawImage->height/2)/(_rawImage->height/2)/1.5;//Y= -(V-height/2) / height
+            tempVector(0) = (meanU-_rawImage.cols/2)/(_rawImage.cols/2)/1.5; //X=(U-width/2) / width
+            tempVector(1) = (meanV-_rawImage.rows/2)/(_rawImage.rows/2)/1.5;//Y= -(V-height/2) / height
             //_lastU=meanU; I just keep it to the center of the image, for now.
             //_lastV=meanV;I just keep it to the center of the image, for now.
         }
         else //keep sending the old value, when likelihood is under threshold
         {
-            tempVector(0) = ((_lastU-_rawImage->width/2)/(_rawImage->width/2)); //X=(U-width/2) / width
-            tempVector(1) = ((_lastV-_rawImage->height/2)/(_rawImage->height/2));//Y= -(V-height/2) / height
+            tempVector(0) = ((_lastU-_rawImage.cols/2)/(_rawImage.cols/2)); //X=(U-width/2) / width
+            tempVector(1) = ((_lastV-_rawImage.rows/2)/(_rawImage.rows/2));//Y= -(V-height/2) / height
         }
 
         tempVector(2) = 0;
@@ -1043,8 +1016,8 @@ bool PF3DTracker::updateModule()
             if(_frameCounter<10) out << 0;
             out << _frameCounter;
             outputFileName=_saveImagesWithOpencvDir+out.str()+".jpeg";
-            toCvMat(*_yarpImage).copyTo(cv::cvarrToMat(_rawImage));
-            imwrite(outputFileName, cv::cvarrToMat(_rawImage));
+            toCvMat(*_yarpImage).copyTo(_rawImage);
+            cv::imwrite(outputFileName, _rawImage);
         }
 
         //write the elaborated image on the output port.
@@ -1064,14 +1037,14 @@ bool PF3DTracker::updateModule()
         _yarpImage = _inputVideoPort.read(); //read one image from the buffer.
         _inputVideoPort.getEnvelope(_yarpTimestamp);
 
-        toCvMat(*_yarpImage).copyTo(cv::cvarrToMat(_rawImage));
+        toCvMat(*_yarpImage).copyTo(_rawImage);
 
         //*************************************
         //transform the image in the YUV format
         //*************************************
         if(_colorTransfPolicy==0)
         {
-            rgbToYuvBinImageLut(_rawImage,_transformedImage,_lut);
+            rgbToYuvBinMatLut(_rawImage,_transformedImage,_lut);
         }
         // else do nothing
     }
@@ -1085,14 +1058,14 @@ double PF3DTracker::getPeriod()
     return 0.0; // sync with incoming data
 }
 
-void PF3DTracker::drawSampledLinesPerspectiveYARP(CvMat* model3dPointsMat, float x, float y, float z, ImageOf<PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV)
+void PF3DTracker::drawSampledLinesPerspectiveYARP(cv::Mat& model3dPointsMat, float x, float y, float z, ImageOf<PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV)
 {
 
     bool failure;
-    //CvMat* uv=cvCreateMat(2,2*nPixels,CV_32FC1);
+    //cv::Mat uv.create(2,2*nPixels,CV_32FC1);
 
     //create a copy of the 3D original points.
-    cvCopy(model3dPointsMat,_drawingMat);
+    model3dPointsMat.copyTo(_drawingMat);
 
     //****************************
     //ROTOTRANSLATE THE 3D POINTS.
@@ -1116,18 +1089,18 @@ void PF3DTracker::drawSampledLinesPerspectiveYARP(CvMat* model3dPointsMat, float
     meanV=0;
     for(conta=0;conta<nPixels;conta++)
     {
-        meanU=meanU+((float*)(_uv->data.ptr + _uv->step*0))[conta];
-        meanV=meanV+((float*)(_uv->data.ptr + _uv->step*1))[conta];
+        meanU=meanU+_uv.at<float>(0, conta);
+        meanV=meanV+_uv.at<float>(1, conta);
 
-        vPosition= (int)((float*)(_uv->data.ptr + _uv->step*1))[conta];
-        uPosition= (int)((float*)(_uv->data.ptr + _uv->step*0))[conta];
-        if((uPosition<_rawImage->width)&&(uPosition>=0)&&(vPosition<_rawImage->height)&&(vPosition>=0))
+        vPosition= (int)_uv.at<float>(1, conta);
+        uPosition= (int)_uv.at<float>(0, conta);
+        if((uPosition<_rawImage.cols)&&(uPosition>=0)&&(vPosition<_rawImage.rows)&&(vPosition>=0))
         {
             image->pixel(uPosition,vPosition)= PixelRgb(B,G,R);
         }
-        vPosition= (int)((float*)(_uv->data.ptr + _uv->step*1))[conta+nPixels];
-        uPosition= (int)((float*)(_uv->data.ptr + _uv->step*0))[conta+nPixels];
-        if((uPosition<_rawImage->width)&&(uPosition>=0)&&(vPosition<_rawImage->height)&&(vPosition>=0))
+        vPosition= (int)_uv.at<float>(1, conta+nPixels);
+        uPosition= (int)_uv.at<float>(0, conta+nPixels);
+        if((uPosition<_rawImage.cols)&&(uPosition>=0)&&(vPosition<_rawImage.rows)&&(vPosition>=0))
         {
             image->pixel(uPosition,vPosition)= PixelRgb(B,G,R);
         }
@@ -1136,21 +1109,21 @@ void PF3DTracker::drawSampledLinesPerspectiveYARP(CvMat* model3dPointsMat, float
 
     meanU=floor(meanU/nPixels);
     meanV=floor(meanV/nPixels);
-    if((meanU<_rawImage->width)&&(meanU>=0)&&(meanV<_rawImage->height)&&(meanV>=0))
+    if((meanU<_rawImage.cols)&&(meanU>=0)&&(meanV<_rawImage.rows)&&(meanV>=0))
     {
         image->pixel((int)meanU,(int)meanV)= PixelRgb(B,G,R);
     }
 
 }
 
-void PF3DTracker::drawContourPerspectiveYARP(CvMat* model3dPointsMat,float x, float y, float z, ImageOf<PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV)
+void PF3DTracker::drawContourPerspectiveYARP(cv::Mat& model3dPointsMat,float x, float y, float z, ImageOf<PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV)
 {
 
     bool failure;
-    //CvMat* uv=cvCreateMat(2,2*nPixels,CV_32FC1);
+    //cv::Mat uv.create(2,2*nPixels,CV_32FC1);
 
     //create a copy of the 3D original points.
-    cvCopy(model3dPointsMat,_drawingMat);
+    model3dPointsMat.copyTo(_drawingMat);
 
     //****************************
     //ROTOTRANSLATE THE 3D POINTS.
@@ -1176,16 +1149,16 @@ void PF3DTracker::drawContourPerspectiveYARP(CvMat* model3dPointsMat,float x, fl
     meanV=0;
     for(conta=0;conta<nPixels;conta++)
     {
-        meanV=meanV+((float*)(_uv->data.ptr + _uv->step*1))[conta];
-        meanU=meanU+((float*)(_uv->data.ptr + _uv->step*0))[conta];
+        meanV=meanV+_uv.at<float>(1, conta);
+        meanU=meanU+_uv.at<float>(0, conta);
 
         for(lippa=-2;lippa<3;lippa++)
             for(cippa=-2;cippa<3;cippa++)
             {
-                vPosition= (int)(((float*)(_uv->data.ptr + _uv->step*1))[conta])+lippa-1;
-                uPosition= (int)(((float*)(_uv->data.ptr + _uv->step*0))[conta])+cippa-1;
+                vPosition= (int)(_uv.at<float>(1, conta))+lippa-1;
+                uPosition= (int)(_uv.at<float>(0, conta))+cippa-1;
 
-                if((uPosition<_rawImage->width)&&(uPosition>=0)&&(vPosition<_rawImage->height)&&(vPosition>=0))
+                if((uPosition<_rawImage.cols)&&(uPosition>=0)&&(vPosition<_rawImage.rows)&&(vPosition>=0))
                 {
                     image->pixel(uPosition,vPosition)= PixelRgb(B,G,R);
                 }
@@ -1195,7 +1168,7 @@ void PF3DTracker::drawContourPerspectiveYARP(CvMat* model3dPointsMat,float x, fl
 
     meanU=floor(meanU/nPixels);
     meanV=floor(meanV/nPixels);
-    if((meanU<_rawImage->width)&&(meanU>=0)&&(meanV<_rawImage->height)&&(meanV>=0))
+    if((meanU<_rawImage.cols)&&(meanU>=0)&&(meanV<_rawImage.rows)&&(meanV>=0))
     {
         image->pixel((int)meanU,(int)meanV)= PixelRgb(B,G,R);
     }
@@ -1213,14 +1186,14 @@ bool PF3DTracker::computeTemplateHistogram(string imageFileName,string dataFileN
     dimensions=3;
     int sizes[3]={YBins,UBins,VBins};
     //create histogram and allocate memory for it.
-    CvMatND* histogram=cvCreateMatND(dimensions, sizes, CV_32FC1);
-    if(histogram==0)
+    cv::Mat histogram(dimensions, sizes, CV_32FC1);
+    if(histogram.empty())
     {
         yWarning("computeTemplateHistogram: I wasn\'t able to allocate memory for histogram.");
         return true; //if I can't do it, I just quit the program.
     }
     //set content of the matrix to zero.
-    cvSetZero(histogram);
+    histogram.setTo(0);
     //load the image
     auto rawImage = cv::imread(imageFileName);
     if( ! rawImage.data) //load the image from file.
@@ -1252,10 +1225,9 @@ bool PF3DTracker::computeTemplateHistogram(string imageFileName,string dataFileN
                 b=(((uchar*)(transformedImage.data + transformedImage.step*v))[u*3+1]);//U bin
                 c=(((uchar*)(transformedImage.data + transformedImage.step*v))[u*3+2]);//V bin
 
-                //TEST printf("histogram->size[0].step,%d\n",histogram->dim[0].step);  256
-                //TEST printf("histogram->size[1].step,%d\n",histogram->dim[1].step);   32
-                //TEST printf("histogram->size[2].step,%d\n",histogram->dim[2].step);    4
-                *((float*)(histogram->data.ptr + a*histogram->dim[0].step + b*histogram->dim[1].step + c*histogram->dim[2].step)) +=1;
+
+
+                histogram.at<float>(a, b, c) +=1;
 
                 //initial pointer + Y*UBINS*VBINS*histogram->step + U*VBINS*histogram->step + V*histogram->step. RIGHT?
                 //histogram[(yuvBinsImage[u][v][0])*UBins*VBins + (yuvBinsImage[u][v][1])*VBins +  (yuvBinsImage[u][v][2]) ]+=1; //increment the correct bin counter.
@@ -1267,7 +1239,7 @@ bool PF3DTracker::computeTemplateHistogram(string imageFileName,string dataFileN
     if(usedPoints>0)  
     {
         //histogram=histogram/usedPoints
-        cvConvertScale( histogram, histogram, 1/usedPoints, 0 );
+        histogram.convertTo(histogram, -1, 1/usedPoints);
     }
 
     //write the computed histogram to a file.
@@ -1285,22 +1257,18 @@ bool PF3DTracker::computeTemplateHistogram(string imageFileName,string dataFileN
             {
                 for(c=0;c<VBins;c++)
                 {
-                    fout<<*((float*)(histogram->data.ptr + a*histogram->dim[0].step + b*histogram->dim[1].step + c*histogram->dim[2].step))<<endl;
+                    fout<<histogram.at<float>(a, b, c)<<endl;
                 }
             }
         }
         fout.close();
     }
 
-    //clean memory up
-    if (histogram != NULL)
-        cvReleaseMatND(&histogram);
-
     return false;
 
 }
 
-bool PF3DTracker::readModelHistogram(CvMatND* histogram,const char fileName[])
+bool PF3DTracker::readModelHistogram(cv::Mat& histogram,const char fileName[])
 {
     int c1,c2,c3;
     char line[15];
@@ -1318,13 +1286,13 @@ bool PF3DTracker::readModelHistogram(CvMatND* histogram,const char fileName[])
                 for(c3=0;c3<VBins;c3++) 
                 {
                     fin.getline(line, 14);
-                    *((float*)(histogram->data.ptr + c1*histogram->dim[0].step + c2*histogram->dim[1].step + c3*histogram->dim[2].step))=(float)atof(line);
+                    histogram.at<float>(c1, c2, c3)=(float)atof(line);
                 }   
         return false;
     }
 }
 
-bool PF3DTracker::readInitialmodel3dPoints(CvMat* points, string fileName)
+bool PF3DTracker::readInitialmodel3dPoints(cv::Mat& points, string fileName)
 {
     int c1,c2;
     char line[15];
@@ -1341,13 +1309,13 @@ bool PF3DTracker::readInitialmodel3dPoints(CvMat* points, string fileName)
             for(c2=0;c2<2*nPixels;c2++) 
             {
                 fin.getline(line, 14);
-                ((float*)(points->data.ptr + points->step*c1))[c2]=(float)atof(line);
+                points.at<float>(c1, c2)=(float)atof(line);
             }   
         return false;
     }
 }
 
-bool PF3DTracker::readMotionModelMatrix(CvMat* points, string fileName)
+bool PF3DTracker::readMotionModelMatrix(cv::Mat& points, string fileName)
 {
     int c1,c2;
     char line[15];
@@ -1364,20 +1332,20 @@ bool PF3DTracker::readMotionModelMatrix(CvMat* points, string fileName)
             for(c2=0;c2<7;c2++)
             {
                 fin.getline(line, 14);
-                cvmSet(points,c1,c2,atof(line));
+                points.at<float>(c1, c2) = atof(line);
             }   
         return false;
     }
 }
 
-bool PF3DTracker::evaluateHypothesisPerspective(CvMat* model3dPointsMat,float x, float y, float z, CvMatND* modelHistogramMat, IplImage* transformedImage,  float fx, float fy, float u0, float v0, float inside_outside, float &likelihood)
+bool PF3DTracker::evaluateHypothesisPerspective(cv::Mat& model3dPointsMat,float x, float y, float z, cv::Mat& modelHistogramMat, cv::Mat& transformedImage,  float fx, float fy, float u0, float v0, float inside_outside, float &likelihood)
 {
 
     bool failure;
     float usedOuterPoints, usedInnerPoints;
 
     //create a copy of the 3D original points.
-    cvCopy(model3dPointsMat,_drawingMat);
+    model3dPointsMat.copyTo(_drawingMat);
 
     //****************************
     //ROTOTRANSLATE THE 3D POINTS.
@@ -1407,7 +1375,7 @@ bool PF3DTracker::evaluateHypothesisPerspective(CvMat* model3dPointsMat,float x,
     return false;
 }
 
-bool PF3DTracker::evaluateHypothesisPerspectiveFromRgbImage(CvMat* model3dPointsMat,float x, float y, float z, CvMatND* modelHistogramMat, IplImage *image,  float fx, float fy, float u0, float v0, float inside_outside, float &likelihood)
+bool PF3DTracker::evaluateHypothesisPerspectiveFromRgbImage(cv::Mat& model3dPointsMat,float x, float y, float z, cv::Mat& modelHistogramMat, cv::Mat& image,  float fx, float fy, float u0, float v0, float inside_outside, float &likelihood)
 {
 //TODO
 
@@ -1415,7 +1383,7 @@ bool PF3DTracker::evaluateHypothesisPerspectiveFromRgbImage(CvMat* model3dPoints
     float usedOuterPoints, usedInnerPoints;
 
     //create a copy of the 3D original points.
-    cvCopy(model3dPointsMat,_drawingMat);
+    model3dPointsMat.copyTo(_drawingMat);
 
     //****************************
     //ROTOTRANSLATE THE 3D POINTS.
@@ -1445,7 +1413,7 @@ bool PF3DTracker::evaluateHypothesisPerspectiveFromRgbImage(CvMat* model3dPoints
     return false;
 }
 
-bool PF3DTracker::systematic_resampling(CvMat* oldParticlesState, CvMat* oldParticlesWeights, CvMat* newParticlesState, CvMat* cumWeight)
+bool PF3DTracker::systematic_resampling(cv::Mat& oldParticlesState, cv::Mat& oldParticlesWeights, cv::Mat& newParticlesState, cv::Mat& cumWeight)
 {
     //function [newParticlesState] = systematic_resampling(oldParticlesWeight, oldParticlesState)
 
@@ -1466,11 +1434,11 @@ bool PF3DTracker::systematic_resampling(CvMat* oldParticlesState, CvMat* oldPart
     sum=0;
     for(c1=0;c1<_nParticles;c1++)
     {
-        sum+=((float*)(oldParticlesWeights->data.ptr + oldParticlesWeights->step*0))[c1];
+        sum+=oldParticlesWeights.at<float>(0, c1);
     }
     for(c1=0;c1<_nParticles;c1++)
     {
-        ((float*)(oldParticlesWeights->data.ptr + oldParticlesWeights->step*0))[c1] = (((float*)(oldParticlesWeights->data.ptr + oldParticlesWeights->step*0))[c1])/(float)sum;
+        oldParticlesWeights.at<float>(0, c1) = (oldParticlesWeights.at<float>(0, c1))/(float)sum;
     }
 
     //%GENERATE N RANDOM VALUES
@@ -1484,23 +1452,23 @@ bool PF3DTracker::systematic_resampling(CvMat* oldParticlesState, CvMat* oldPart
     //%COMPUTE THE ARRAY OF CUMULATIVE WEIGHTS
     //cumWeight=zeros(1,N+1);
     //cumWeight[0]=0;
-    ((float*)(cumWeight->data.ptr))[0]=0;
+    cumWeight.at<float>(0, 0)=0;
     for(c1=0;c1<_nParticles;c1++)
     {
         //cumWeight[c1+1]=cumWeight[c1]+oldParticlesWeight[c1];
 
-        ((float*)(cumWeight->data.ptr))[c1+1]=((float*)(cumWeight->data.ptr))[c1]+((float*)(oldParticlesWeights->data.ptr + oldParticlesWeights->step*0))[c1];
-        //cout<<"cumulative at position "<<c1+1<<" = "<<((float*)(cumWeight->data.ptr))[c1+1]<<endl;
+        cumWeight.at<float>(0, c1+1)=cumWeight.at<float>(0, c1)+oldParticlesWeights.at<float>(0, c1);
+        //cout<<"cumulative at position "<<c1+1<<" = "<<cumWeight.at<float>(0, c1+1)<<endl;
 
     }
     //CHECK IF THERE IS SOME ROUNDING ERROR IN THE END OF THE ARRAY.
     //if(cumWeight[_nParticles]!=1)
-    if(((float*)(cumWeight->data.ptr))[_nParticles]!=1)
+    if(cumWeight.at<float>(0, _nParticles)!=1)
     {
         //fprintf('rounding error?\n');
-        //printf("cumWeight[_nParticles]==%15.10e\n",((float*)(cumWeight->data.ptr))[_nParticles]);
-        ((float*)(cumWeight->data.ptr))[_nParticles]=1;
-        if( ((float*)(cumWeight->data.ptr))[_nParticles]!=1)
+        //printf("cumWeight[_nParticles]==%15.10e\n",cumWeight.at<float>(0, _nParticles));
+        cumWeight.at<float>(0, _nParticles)=1;
+        if( cumWeight.at<float>(0, _nParticles)!=1)
         {
             //printf("still different\n");
         }
@@ -1510,8 +1478,8 @@ bool PF3DTracker::systematic_resampling(CvMat* oldParticlesState, CvMat* oldPart
         }
     }
 
-    //cout<<"cumulative at position "<<_nParticles-1<<" = "<<((float*)(cumWeight->data.ptr))[_nParticles-1]<<endl;
-    //cout<<"cumulative at position "<<_nParticles<<" = "<<((float*)(cumWeight->data.ptr))[_nParticles]<<endl;
+    //cout<<"cumulative at position "<<_nParticles-1<<" = "<<cumWeight.at<float>(0, _nParticles-1)<<endl;
+    //cout<<"cumulative at position "<<_nParticles<<" = "<<cumWeight.at<float>(0, _nParticles)<<endl;
 
     //%PERFORM THE ACTUAL RESAMPLING
     rIndex=0; //index of the randomized array
@@ -1521,18 +1489,18 @@ bool PF3DTracker::systematic_resampling(CvMat* oldParticlesState, CvMat* oldPart
     while(npIndex < numParticlesToGenerate) //martim
     {
         //siamo sicuri che deve essere >=? ??? !!! WARNING
-        if(((float*)(cumWeight->data.ptr))[cIndex]>=(double)rIndex/(double)numParticlesToGenerate+u) //martim
+        if(cumWeight.at<float>(0, cIndex)>=(double)rIndex/(double)numParticlesToGenerate+u) //martim
         {
             //%particle cIndex-1 should be copied.
             //printf("replicating particle %d\n",cIndex-1);
             //newParticlesState(npIndex)=oldParticlesState(cIndex-1);
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*0))[npIndex]=((float*)(oldParticlesState->data.ptr + oldParticlesState->step*0))[cIndex-1];
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*1))[npIndex]=((float*)(oldParticlesState->data.ptr + oldParticlesState->step*1))[cIndex-1];
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*2))[npIndex]=((float*)(oldParticlesState->data.ptr + oldParticlesState->step*2))[cIndex-1];
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*3))[npIndex]=((float*)(oldParticlesState->data.ptr + oldParticlesState->step*3))[cIndex-1];
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*4))[npIndex]=((float*)(oldParticlesState->data.ptr + oldParticlesState->step*4))[cIndex-1];
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*5))[npIndex]=((float*)(oldParticlesState->data.ptr + oldParticlesState->step*5))[cIndex-1];
-            ((float*)(newParticlesState->data.ptr + newParticlesState->step*6))[npIndex]=0; //initializing weight
+            newParticlesState.at<float>(0, npIndex)=oldParticlesState.at<float>(0, cIndex-1);
+            newParticlesState.at<float>(1, npIndex)=oldParticlesState.at<float>(1, cIndex-1);
+            newParticlesState.at<float>(2, npIndex)=oldParticlesState.at<float>(2, cIndex-1);
+            newParticlesState.at<float>(3, npIndex)=oldParticlesState.at<float>(3, cIndex-1);
+            newParticlesState.at<float>(4, npIndex)=oldParticlesState.at<float>(4, cIndex-1);
+            newParticlesState.at<float>(5, npIndex)=oldParticlesState.at<float>(5, cIndex-1);
+            newParticlesState.at<float>(6, npIndex)=0; //initializing weight
             rIndex=rIndex+1;
             npIndex=npIndex+1;
         }
@@ -1546,14 +1514,14 @@ bool PF3DTracker::systematic_resampling(CvMat* oldParticlesState, CvMat* oldPart
     return false;
 }
 
-bool PF3DTracker::systematicR(CvMat* inState, CvMat* weights, CvMat* outState)
+bool PF3DTracker::systematicR(cv::Mat& inState, cv::Mat& weights, cv::Mat& outState)
 {
     float N=(float)_nParticles;
     float s=1.0F/N;
 
-    cvZero(_nChildren);
+    _nChildren.setTo(0);
 
-    cvCopy(_ramp,_label); //label should be like: 1,2,3,4,5,6...
+    _ramp.copyTo(_label); //label should be like: 1,2,3,4,5,6...
 
     float auxw=0;
     int li=0; //label of the current point
@@ -1566,7 +1534,7 @@ bool PF3DTracker::systematicR(CvMat* inState, CvMat* weights, CvMat* outState)
     float Q=0;
     int i=0;
 
-    cvRandArr( &rngState, _u, CV_RAND_UNI, cvScalar(0), cvScalar(1));
+    rngState.fill(_u, cv::RNG::UNIFORM, 0, 1);
 
     while((T<1)  && (i<_nParticles)) //the second part of the condition is a hack:
                                      // the loop sometimes doesn't stop without it.
@@ -1576,19 +1544,19 @@ bool PF3DTracker::systematicR(CvMat* inState, CvMat* weights, CvMat* outState)
         {
             T=T+s;
 
-            ((float*)(_nChildren->data.ptr))[li-1]+=1;
+            _nChildren.at<float>(0, li-1)+=1;
         }
         else //the first time it passes by here.
         {
-            i=(int)(floor((N-j+1)*(((float*)(_u->data.ptr))[j-1]))+j); //De Freitas uses "fix" in matlab... I guess floor should do, in this case. MAYBE NOT?
+            i=(int)(floor((N-j+1)*(_u.at<float>(0, j-1)))+j); //De Freitas uses "fix" in matlab... I guess floor should do, in this case. MAYBE NOT?
 
-            auxw=((float*)(weights->data.ptr))[i-1];
+            auxw=weights.at<float>(0, i-1);
 
-            li=(int)((float*)(_label->data.ptr))[i-1]; //C'E' QUALCOSA CHE NON VA QUI.
+            li=(int)_label.at<float>(0, i-1); //C'E' QUALCOSA CHE NON VA QUI.
             Q=Q+auxw;
 
-            ((float*)(weights->data.ptr))[i-1]=((float*)(weights->data.ptr))[j-1];
-            ((float*)(_label->data.ptr))[i-1] = ((float*)(_label->data.ptr))[j-1];
+            weights.at<float>(0, i-1)=weights.at<float>(0, j-1);
+            _label.at<float>(0, i-1) = _label.at<float>(0, j-1);
             j=j+1;
         }
     }
@@ -1597,25 +1565,25 @@ bool PF3DTracker::systematicR(CvMat* inState, CvMat* weights, CvMat* outState)
     int index=1;
     for(i=0;i<N;i++)
     {
-        if(((float*)(_nChildren->data.ptr))[i]>0)
+        if(_nChildren.at<float>(0, i)>0)
         {
-            for(j=index;(j<index+((float*)(_nChildren->data.ptr))[i])&&(j<_nParticles+1);j++)  //WARNING: ??? !!! I MIGHT WELL HAVE MESSED SOMETHING UP HERE.
+            for(j=index;(j<index+_nChildren.at<float>(0, i))&&(j<_nParticles+1);j++)  //WARNING: ??? !!! I MIGHT WELL HAVE MESSED SOMETHING UP HERE.
             {   
-                ((float*)(outState->data.ptr + outState->step*0))[j-1]=((float*)(inState->data.ptr + inState->step*0))[i];
-                ((float*)(outState->data.ptr + outState->step*1))[j-1]=((float*)(inState->data.ptr + inState->step*1))[i];
-                ((float*)(outState->data.ptr + outState->step*2))[j-1]=((float*)(inState->data.ptr + inState->step*2))[i];
-                ((float*)(outState->data.ptr + outState->step*3))[j-1]=((float*)(inState->data.ptr + inState->step*3))[i];
-                ((float*)(outState->data.ptr + outState->step*4))[j-1]=((float*)(inState->data.ptr + inState->step*4))[i];
-                ((float*)(outState->data.ptr + outState->step*5))[j-1]=((float*)(inState->data.ptr + inState->step*5))[i];
+                outState.at<float>(0, j-1)=inState.at<float>(0, i);
+                outState.at<float>(1, j-1)=inState.at<float>(1, i);
+                outState.at<float>(2, j-1)=inState.at<float>(2, i);
+                outState.at<float>(3, j-1)=inState.at<float>(3, i);
+                outState.at<float>(4, j-1)=inState.at<float>(4, i);
+                outState.at<float>(5, j-1)=inState.at<float>(5, i);
             }
         }
-        index=index+(int)((float*)(_nChildren->data.ptr))[i];
+        index=index+(int)_nChildren.at<float>(0, i);
     }
 
     return false;
 }
 
-bool PF3DTracker::place3dPointsPerspective(CvMat* points, float x, float y, float z)
+bool PF3DTracker::place3dPointsPerspective(cv::Mat& points, float x, float y, float z)
 {
     //*********************
     // 0. Prepare some data
@@ -1629,65 +1597,65 @@ bool PF3DTracker::place3dPointsPerspective(CvMat* points, float x, float y, floa
     float sinBeta=y/floorDistance;          //sine of an angle needed for a rotation
 
     //Rotation matrix Rz: [3 x 3]
-    ((float*)(_rzMat->data.ptr + _rzMat->step*0))[0]=  cosBeta;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*0))[1]= -sinBeta;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*0))[2]=        0;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*1))[0]=  sinBeta;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*1))[1]=  cosBeta;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*1))[2]=        0;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*2))[0]=        0;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*2))[1]=        0;
-    ((float*)(_rzMat->data.ptr + _rzMat->step*2))[2]=        1;
+    _rzMat.at<float>(0, 0)=  cosBeta;
+    _rzMat.at<float>(0, 1)= -sinBeta;
+    _rzMat.at<float>(0, 2)=        0;
+    _rzMat.at<float>(1, 0)=  sinBeta;
+    _rzMat.at<float>(1, 1)=  cosBeta;
+    _rzMat.at<float>(1, 2)=        0;
+    _rzMat.at<float>(2, 0)=        0;
+    _rzMat.at<float>(2, 1)=        0;
+    _rzMat.at<float>(2, 2)=        1;
 
     //Rotation matrix Ry: [3 x 3]
-    ((float*)(_ryMat->data.ptr + _ryMat->step*0))[0]=  cosAlpha;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*0))[1]=         0;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*0))[2]=  sinAlpha;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*1))[0]=         0;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*1))[1]=         1;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*1))[2]=         0;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*2))[0]= -sinAlpha;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*2))[1]=         0;
-    ((float*)(_ryMat->data.ptr + _ryMat->step*2))[2]=  cosAlpha;
+    _ryMat.at<float>(0, 0)=  cosAlpha;
+    _ryMat.at<float>(0, 1)=         0;
+    _ryMat.at<float>(0, 2)=  sinAlpha;
+    _ryMat.at<float>(1, 0)=         0;
+    _ryMat.at<float>(1, 1)=         1;
+    _ryMat.at<float>(1, 2)=         0;
+    _ryMat.at<float>(2, 0)= -sinAlpha;
+    _ryMat.at<float>(2, 1)=         0;
+    _ryMat.at<float>(2, 2)=  cosAlpha;
 
     //***********************************
     // 1. Rotate points around the Y axis
     //***********************************
     //Multiply Ry by points
     //_points2Mat=_ryMat*points     [3 x 2*nPixels]
-    cvMatMul(_ryMat,points,_points2Mat);
+    cv::gemm(_ryMat, points, 1.0, cv::noArray(), 0.0, _points2Mat);
 
     //*****************************************
     // 2. Apply a vertical and horizontal shift
     //*****************************************
     //sum floorDistance to all the elements in the first row of "points2".
-    cvSet(_tempMat1,cvScalar(floorDistance)); //set all elements of _tempMat1 to the value of "floorDistance"
-    cvAdd(_p2Mat1,_tempMat1,_p2Mat1);         //_p2Mat1=_p2Mat1+_tempMat1.
+    _tempMat1.setTo(floorDistance);
+    cv::add(_p2Mat1, _tempMat1,_p2Mat1);         //_p2Mat1=_p2Mat1+_tempMat1.
 
     //sum z to the third row of "points2".
-    cvSet(_tempMat3,cvScalar(z)); //set all elements of _tempMat3 to the value of "z"
-    cvAdd(_p2Mat3,_tempMat3,_p2Mat3);         //_p2Mat3=_p2Mat3+_tempMat3.
+    _tempMat3.setTo(z);
+    cv::add(_p2Mat3, _tempMat3,_p2Mat3);         //_p2Mat3=_p2Mat3+_tempMat3.
 
     //**********************************
     //3. Rotate points around the Z axis
     //**********************************
     //Multiply RZ by "points2", put the result in "points"
     //points=_rzMat*_points2Mat     [3 x 2*nPixels]
-    cvMatMul(_rzMat,_points2Mat,points);
+    cv::gemm(_rzMat, _points2Mat, 1.0, cv::noArray(), 0.0, points);
 
     return false;
 }
 
 
-int PF3DTracker::perspective_projection(CvMat* xyz, float fx, float fy, float cx, float cy, CvMat* uv)
+int PF3DTracker::perspective_projection(cv::Mat& xyz, float fx, float fy, float cx, float cy, cv::Mat& uv)
 {
     //fill the projection matrix with the current values.
-    ((float*)(_projectionMat->data.ptr + _projectionMat->step*0))[0]= fx;
-    ((float*)(_projectionMat->data.ptr + _projectionMat->step*0))[1]=  0;
-    ((float*)(_projectionMat->data.ptr + _projectionMat->step*0))[2]= cx;
-    ((float*)(_projectionMat->data.ptr + _projectionMat->step*1))[0]=  0;
-    ((float*)(_projectionMat->data.ptr + _projectionMat->step*1))[1]= fy;
-    ((float*)(_projectionMat->data.ptr + _projectionMat->step*1))[2]= cy;
+    _projectionMat.at<float>(0, 0)= fx;
+    _projectionMat.at<float>(0, 1)=  0;
+    _projectionMat.at<float>(0, 2)= cx;
+    _projectionMat.at<float>(1, 0)=  0;
+    _projectionMat.at<float>(1, 1)= fy;
+    _projectionMat.at<float>(1, 2)= cy;
 
 //     int a,b;
 //     for(a=0;a<2;a++)
@@ -1695,7 +1663,7 @@ int PF3DTracker::perspective_projection(CvMat* xyz, float fx, float fy, float cx
 //         cout<<"LINE ";
 //         for(b=0;b<3;b++)
 //         {
-//             cout<<((float*)(_projectionMat->data.ptr + _projectionMat->step*a))[b]<<",";
+//             cout<<_projectionMat.at<float>(a, b)<<",";
 //         }
 //         cout<<"\n";
 //     }
@@ -1706,7 +1674,7 @@ int PF3DTracker::perspective_projection(CvMat* xyz, float fx, float fy, float cx
 //         cout<<"LINE ";
 //         for(b=0;b<2*nPixels;b++)
 //         {
-//             cout<<((float*)(xyz->data.ptr + xyz->step*a))[b]<<",";
+//             cout<<xyz.at<float>(a, b)<<",";
 //         }
 //         cout<<"\n";
 //     }
@@ -1717,47 +1685,47 @@ int PF3DTracker::perspective_projection(CvMat* xyz, float fx, float fy, float cx
     //#####################################################
     //setup
 
-    cvInitMatHeader( _xyzMat1, 1, 2*nPixels, CV_32FC1, xyz->data.ptr );
-    cvInitMatHeader( _xyzMat2, 1, 2*nPixels, CV_32FC1, xyz->data.ptr + xyz->step*1);
-    cvInitMatHeader( _xyzMat3, 1, 2*nPixels, CV_32FC1, xyz->data.ptr + xyz->step*2);
+    _xyzMat1 = xyz.row(0);
+    _xyzMat2 = xyz.row(1);
+    _xyzMat3 = xyz.row(2);
 
     //divide X (the first line of xyz) by Z (the third line of xyz).
-    cvDiv( _xyzMat1, _xyzMat3, _xyzMat1, 1 );
+    cv::divide(_xyzMat1, _xyzMat3, _xyzMat1, 1 );
 
 //     for(a=0;a<3;a++)
 //     {
 //         cout<<"LINE ";
 //         for(b=0;b<2*nPixels;b++)
 //         {
-//             cout<<((float*)(xyz->data.ptr + xyz->step*a))[b]<<",";
+//             cout<<xyz.at<float>(a, b)<<",";
 //         }
 //         cout<<"\n";
 //     }
 //     cout<<"\n";
 
     //divide Y (the second line of xyz) by Z (the third line of xyz).
-    cvDiv( _xyzMat2, _xyzMat3, _xyzMat2, 1 );
+    cv::divide(_xyzMat2, _xyzMat3, _xyzMat2, 1 );
 
 //     for(a=0;a<3;a++)
 //     {
 //         cout<<"LINE ";
 //         for(b=0;b<2*nPixels;b++)
 //         {
-//             cout<<((float*)(xyz->data.ptr + xyz->step*a))[b]<<",";
+//             cout<<xyz.at<float>(a, b)<<",";
 //         }
 //         cout<<"\n";
 //     }
 //     cout<<"\n";
 
     //set all elements of Z to 1.
-    cvSet(_xyzMat3,(cvScalar(1)));
+    _xyzMat3.setTo(1);
 
 //     for(a=0;a<3;a++)
 //     {
 //         cout<<"LINE ";
 //         for(b=0;b<2*nPixels;b++)
 //         {
-//             cout<<((float*)(xyz->data.ptr + xyz->step*a))[b]<<",";
+//             cout<<xyz.at<float>(a, b)<<",";
 //         }
 //         cout<<"\n";
 //     }
@@ -1766,14 +1734,14 @@ int PF3DTracker::perspective_projection(CvMat* xyz, float fx, float fy, float cx
     //#########################
     //UV=projectionMat*(XYZ/Z).
     //#########################
-    cvMatMul(_projectionMat,xyz,uv);
+    cv::gemm(_projectionMat, xyz, 1.0, cv::noArray(), 0.0, uv);
 
 /*    for(a=0;a<2;a++)
     {
         cout<<"LINE ";
         for(b=0;b<2*nPixels;b++)
         {
-            cout<<((float*)(_uv->data.ptr + _uv->step*a))[b]<<",";
+            cout<<_uv.at<float>(a, b)<<",";
         }
         cout<<"\n";
     }
@@ -1782,57 +1750,57 @@ int PF3DTracker::perspective_projection(CvMat* xyz, float fx, float fy, float cx
     
 }        
 
-bool PF3DTracker::computeHistogram(CvMat* uv, IplImage* transformedImage,  CvMatND* innerHistogramMat, float &usedInnerPoints, CvMatND* outerHistogramMat, float &usedOuterPoints)
+bool PF3DTracker::computeHistogram(cv::Mat& uv, cv::Mat& transformedImage,  cv::Mat& innerHistogramMat, float &usedInnerPoints, cv::Mat& outerHistogramMat, float &usedOuterPoints)
 {
     int count;
     int u, v, a, b, c;
 
     usedInnerPoints=0;
-    cvSetZero(innerHistogramMat);
+    innerHistogramMat.setTo(0);
     
     for(count=0;count<nPixels;count++)
     {
-        u=(int)((float*)(uv->data.ptr + uv->step*0))[count]; //truncating ??? !!! warning
-        v=(int)((float*)(uv->data.ptr + uv->step*1))[count]; //truncating ??? !!! warning
-        if((v<transformedImage->height)&&(v>=0)&&(u<transformedImage->width)&&(u>=0))
+        u=(int)uv.at<float>(0, count); //truncating ??? !!! warning
+        v=(int)uv.at<float>(1, count); //truncating ??? !!! warning
+        if((v<transformedImage.rows)&&(v>=0)&&(u<transformedImage.cols)&&(u>=0))
         {
-            a=(((uchar*)(transformedImage->imageData + transformedImage->widthStep*v))[u*3+0]);//Y bin
-            b=(((uchar*)(transformedImage->imageData + transformedImage->widthStep*v))[u*3+1]);//U bin
-            c=(((uchar*)(transformedImage->imageData + transformedImage->widthStep*v))[u*3+2]);//V bin
-            *((float*)(innerHistogramMat->data.ptr + a*innerHistogramMat->dim[0].step + b*innerHistogramMat->dim[1].step + c*innerHistogramMat->dim[2].step)) +=1;
+            a=transformedImage.at<cv::Vec3b>(v, u)[0];//Y bin
+            b=transformedImage.at<cv::Vec3b>(v, u)[1];//U bin
+            c=transformedImage.at<cv::Vec3b>(v, u)[2];//V bin
+            innerHistogramMat.at<float>(a, b, c) +=1;
             usedInnerPoints+=1;
         }
     }
 
     if(usedInnerPoints>0)
     {
-        cvConvertScale(innerHistogramMat, innerHistogramMat, 1/usedInnerPoints, 0 );
+        innerHistogramMat.convertTo(innerHistogramMat, -1, 1/usedInnerPoints);
     }
 
     usedOuterPoints=0;
-    cvSetZero(outerHistogramMat);
+    outerHistogramMat.setTo(0);
     for(count=nPixels;count<2*nPixels;count++)
     {
-        u=(int)((float*)(uv->data.ptr + uv->step*0))[count]; //truncating ??? !!! warning
-        v=(int)((float*)(uv->data.ptr + uv->step*1))[count]; //truncating ??? !!! warning
-        if((v<transformedImage->height)&&(v>=0)&&(u<transformedImage->width)&&(u>=0))
+        u=(int)uv.at<float>(0, count); //truncating ??? !!! warning
+        v=(int)uv.at<float>(1, count); //truncating ??? !!! warning
+        if((v<transformedImage.rows)&&(v>=0)&&(u<transformedImage.cols)&&(u>=0))
         {
-            a=(((uchar*)(transformedImage->imageData + transformedImage->widthStep*v))[u*3+0]);//Y bin
-            b=(((uchar*)(transformedImage->imageData + transformedImage->widthStep*v))[u*3+1]);//U bin
-            c=(((uchar*)(transformedImage->imageData + transformedImage->widthStep*v))[u*3+2]);//V bin
-            *((float*)(outerHistogramMat->data.ptr + a*outerHistogramMat->dim[0].step + b*outerHistogramMat->dim[1].step + c*outerHistogramMat->dim[2].step)) +=1;
+            a=transformedImage.at<cv::Vec3b>(v, u)[0];//Y bin
+            b=transformedImage.at<cv::Vec3b>(v, u)[1];//U bin
+            c=transformedImage.at<cv::Vec3b>(v, u)[2];//V bin
+            outerHistogramMat.at<float>(a, b, c) +=1;
             usedOuterPoints+=1;
         }
     }
     if(usedOuterPoints>0)
     {
-        cvConvertScale(outerHistogramMat, outerHistogramMat, 1/usedOuterPoints, 0 );
+        outerHistogramMat.convertTo(outerHistogramMat, -1, 1/usedOuterPoints);
     }
 
     return false;
 }
 
-bool PF3DTracker::computeHistogramFromRgbImage(CvMat* uv, IplImage *image,  CvMatND* innerHistogramMat, float &usedInnerPoints, CvMatND* outerHistogramMat, float &usedOuterPoints)
+bool PF3DTracker::computeHistogramFromRgbImage(cv::Mat& uv, cv::Mat& image,  cv::Mat& innerHistogramMat, float &usedInnerPoints, cv::Mat& outerHistogramMat, float &usedOuterPoints)
 {
     int count;
     int u,v;
@@ -1843,20 +1811,20 @@ bool PF3DTracker::computeHistogramFromRgbImage(CvMat* uv, IplImage *image,  CvMa
     //INNER/
     ////////
     usedInnerPoints=0;
-    cvZero(innerHistogramMat);
+    innerHistogramMat.setTo(0);
     for(count=0;count<nPixels;count++)
     {
-        u=(int)((float*)(uv->data.ptr + uv->step*0))[count]; //truncating ??? !!! warning
-        v=(int)((float*)(uv->data.ptr + uv->step*1))[count]; //truncating ??? !!! warning
-        if((v<image->height)&&(v>=0)&&(u<image->width)&&(u>=0))
+        u=(int)uv.at<float>(0, count); //truncating ??? !!! warning
+        v=(int)uv.at<float>(1, count); //truncating ??? !!! warning
+        if((v<image.rows)&&(v>=0)&&(u<image.cols)&&(u>=0))
         {
             //transform the color from RGB to HSI bin.
-            r=(((uchar*)(image->imageData + image->widthStep*v))[u*3+0]);
-            g=(((uchar*)(image->imageData + image->widthStep*v))[u*3+1]);
-            b=(((uchar*)(image->imageData + image->widthStep*v))[u*3+2]);
+            r=image.at<cv::Vec3b>(v, u)[0];
+            g=image.at<cv::Vec3b>(v, u)[1];
+            b=image.at<cv::Vec3b>(v, u)[2];
             index=r*65536+g*256+b;
             //increase the bin counter
-            *((float*)(innerHistogramMat->data.ptr + _lut[index].y*innerHistogramMat->dim[0].step + _lut[index].u*innerHistogramMat->dim[1].step + _lut[index].v*innerHistogramMat->dim[2].step)) +=1;
+            innerHistogramMat.at<float>(_lut[index].y, _lut[index].u, _lut[index].v) +=1;
             usedInnerPoints+=1;
         }
     }
@@ -1864,39 +1832,39 @@ bool PF3DTracker::computeHistogramFromRgbImage(CvMat* uv, IplImage *image,  CvMa
     //cout<<"inner points="<<usedInnerPoints<<endl;
     if(usedInnerPoints>0)
     {
-        cvConvertScale( innerHistogramMat, innerHistogramMat, 1/usedInnerPoints, 0 );
+        innerHistogramMat.convertTo(innerHistogramMat, -1, 1/usedInnerPoints);
     }
 
     ////////
     //OUTER/
     ////////
     usedOuterPoints=0;
-    cvZero(outerHistogramMat);
+    outerHistogramMat.setTo(0);
     for(count=nPixels;count<2*nPixels;count++)
     {
-        u=(int)((float*)(uv->data.ptr + uv->step*0))[count]; //truncating ??? !!! warning
-        v=(int)((float*)(uv->data.ptr + uv->step*1))[count]; //truncating ??? !!! warning
-        if((v<image->height)&&(v>=0)&&(u<image->width)&&(u>=0))
+        u=(int)uv.at<float>(0, count); //truncating ??? !!! warning
+        v=(int)uv.at<float>(1, count); //truncating ??? !!! warning
+        if((v<image.rows)&&(v>=0)&&(u<image.cols)&&(u>=0))
         {
             //transform the color from RGB to HSI bin.
-            r=(((uchar*)(image->imageData + image->widthStep*v))[u*3+0]);
-            g=(((uchar*)(image->imageData + image->widthStep*v))[u*3+1]);
-            b=(((uchar*)(image->imageData + image->widthStep*v))[u*3+2]);
+            r=image.at<cv::Vec3b>(v, u)[0];
+            g=image.at<cv::Vec3b>(v, u)[1];
+            b=image.at<cv::Vec3b>(v, u)[2];
             index=r*65536+g*256+b;
             //increase the bin counter
-            *((float*)(outerHistogramMat->data.ptr + _lut[index].y*outerHistogramMat->dim[0].step + _lut[index].u*outerHistogramMat->dim[1].step + _lut[index].v*outerHistogramMat->dim[2].step)) +=1;
+            outerHistogramMat.at<float>(_lut[index].y, _lut[index].u, _lut[index].v) +=1;
             usedOuterPoints+=1;
         }
     }
     if(usedOuterPoints>0)
     {
-        cvConvertScale( outerHistogramMat, outerHistogramMat, 1/usedOuterPoints, 0 );
+        outerHistogramMat.convertTo(outerHistogramMat, -1, 1/usedOuterPoints);
     }
 
     return false;
 }
 
-bool PF3DTracker::calculateLikelihood(CvMatND* templateHistogramMat, CvMatND* innerHistogramMat, CvMatND* outerHistogramMat, float inside_outside, float &likelihood)
+bool PF3DTracker::calculateLikelihood(cv::Mat& templateHistogramMat, cv::Mat& innerHistogramMat, cv::Mat& outerHistogramMat, float inside_outside, float &likelihood)
 {
     likelihood=0;
     int a,b,c;
@@ -1905,11 +1873,11 @@ bool PF3DTracker::calculateLikelihood(CvMatND* templateHistogramMat, CvMatND* in
             for(c=0;c<VBins;c++)
             {
                 likelihood=likelihood + sqrt( 
-                *((float*)(innerHistogramMat->data.ptr + a*innerHistogramMat->dim[0].step + b*innerHistogramMat->dim[1].step + c*innerHistogramMat->dim[2].step)) *
-                *((float*)(templateHistogramMat->data.ptr + a*templateHistogramMat->dim[0].step + b*templateHistogramMat->dim[1].step + c*templateHistogramMat->dim[2].step)))
+                innerHistogramMat.at<float>(a, b, c) *
+                templateHistogramMat.at<float>(a, b, c))
                 - _inside_outside_difference_weight*sqrt(
-                *((float*)(outerHistogramMat->data.ptr + a*outerHistogramMat->dim[0].step + b*outerHistogramMat->dim[1].step + c*outerHistogramMat->dim[2].step)) *
-                *((float*)(innerHistogramMat->data.ptr + a*innerHistogramMat->dim[0].step + b*innerHistogramMat->dim[1].step + c*innerHistogramMat->dim[2].step)));
+                outerHistogramMat.at<float>(a, b, c) *
+                innerHistogramMat.at<float>(a, b, c));
 
              }
     likelihood=(likelihood+_inside_outside_difference_weight)/(1+_inside_outside_difference_weight);
@@ -1923,9 +1891,9 @@ bool PF3DTracker::testOpenCv()
     int type;
     bool failure;
     type=CV_32FC1; //32 bits, signed, one channel.
-    CvMat* points;
+    cv::Mat points;
 
-    points = cvCreateMat( 3, 2*nPixels, type );
+    points.create( 3, 2*nPixels, type );
     readInitialmodel3dPoints(points, "models/initial_ball_points_46mm_30percent.csv");
 
     failure = place3dPointsPerspective(points,100,200,1000); //Funziona...
@@ -1936,14 +1904,14 @@ bool PF3DTracker::testOpenCv()
 
 }
 
-void printMat(CvMat* A)
+void printMat(cv::Mat& A)
 {
     int a,b;
-    for(a=0;a<A->rows;a++)
+    for(a=0;a<A.rows;a++)
     {
-        for(b=0;b<A->cols;b++)
+        for(b=0;b<A.cols;b++)
         {
-            cout<<((float*)(A->data.ptr + A->step*a))[b]<<",";
+            cout<<A.at<float>(a, b)<<",";
         }
         cout<<"\n";
     }
