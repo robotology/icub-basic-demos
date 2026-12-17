@@ -29,14 +29,7 @@
 #include <yarp/sig/Vector.h>
 
 
-#ifdef _CH_
-#pragma package <opencv>
-#endif
-#ifndef _EiC
-#include <opencv2/opencv.hpp>
-#include <opencv2/highgui/highgui.hpp>
-#include <opencv2/core/types_c.h>
-#endif
+#include <opencv2/core.hpp>
 
 #include <iCub/pf3dTrackerSupport.hpp>
 
@@ -108,70 +101,70 @@ double _initialZ;
 double _attentionOutput;
 double _attentionOutputMax;
 double _attentionOutputDecrease;
-CvRNG rngState; //something needed by the random number generator
+cv::RNG rngState; //something needed by the random number generator
 bool _doneInitializing;
 
 Lut*   _lut;
-CvMat* _A;
+cv::Mat _A;
 int _nParticles;
 float _accelStDev;
 float _inside_outside_difference_weight;
 int _colorTransfPolicy;
 
 //float _modelHistogram[YBins][UBins][VBins]; //data
-CvMatND* _modelHistogramMat; //OpenCV Matrix
-CvMatND* _innerHistogramMat;//[YBins][UBins][VBins];
-CvMatND* _outerHistogramMat;//[YBins][UBins][VBins];
+cv::Mat _modelHistogramMat; //OpenCV Matrix
+cv::Mat _innerHistogramMat;//[YBins][UBins][VBins];
+cv::Mat _outerHistogramMat;//[YBins][UBins][VBins];
 
-CvMat* _model3dPointsMat; //shape model
-CvMat* _visualization3dPointsMat; //visualization model for the sphere (when _circleVisualizationMode==1). should have less points, but it was easier to make it like this.
+cv::Mat _model3dPointsMat; //shape model
+cv::Mat _visualization3dPointsMat; //visualization model for the sphere (when _circleVisualizationMode==1). should have less points, but it was easier to make it like this.
 
 //not sure which of these are really used.
-CvMat* _rzMat;      //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _ryMat;      //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _points2Mat; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _p2Mat1;     //pointer to the first row of _points2Mat
-CvMat* _p2Mat3;     //pointer to the third row of _points2Mat
-CvMat* _tempMat;    //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _tempMat1;   //pointer to the first row of _tempMat
-CvMat* _tempMat2;   //pointer to the first row of _tempMat
-CvMat* _tempMat3;   //pointer to the first row of _tempMat
-CvMat* _drawingMat; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _projectionMat; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _xyzMat1; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _xyzMat2; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _xyzMat3; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles1; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles2; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles3; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles4; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles5; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles6; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles7; //this is used during some operations... it is defined here to avoid repeated instantiations
-CvMat* _particles1to6;
-CvMat* _newParticles1to6;
-CvMat* _uv;
+cv::Mat _rzMat;      //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _ryMat;      //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _points2Mat; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _p2Mat1;     //pointer to the first row of _points2Mat
+cv::Mat _p2Mat3;     //pointer to the third row of _points2Mat
+cv::Mat _tempMat;    //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _tempMat1;   //pointer to the first row of _tempMat
+cv::Mat _tempMat2;   //pointer to the first row of _tempMat
+cv::Mat _tempMat3;   //pointer to the first row of _tempMat
+cv::Mat _drawingMat; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _projectionMat; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _xyzMat1; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _xyzMat2; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _xyzMat3; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles1; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles2; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles3; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles4; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles5; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles6; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles7; //this is used during some operations... it is defined here to avoid repeated instantiations
+cv::Mat _particles1to6;
+cv::Mat _newParticles1to6;
+cv::Mat _uv;
 
 //resampling-related stuff
-CvMat* _nChildren;
-CvMat* _label;
-CvMat* _u;
-CvMat* _ramp;
+cv::Mat _nChildren;
+cv::Mat _label;
+cv::Mat _u;
+cv::Mat _ramp;
 
 //new resampling-related stuff
-CvMat* _cumWeight;
+cv::Mat _cumWeight;
 
 //variables
-CvMat* _particles;
-CvMat* _newParticles;
-CvMat* _noise;
-CvMat* _noise1; //lines from 0 to 2
-CvMat* _noise2; //lines from 3 to 5
+cv::Mat _particles;
+cv::Mat _newParticles;
+cv::Mat _noise;
+cv::Mat _noise1; //lines from 0 to 2
+cv::Mat _noise2; //lines from 3 to 5
 
 yarp::os::Stamp _yarpTimestamp;
 yarp::sig::ImageOf<yarp::sig::PixelRgb> *_yarpImage;
-IplImage *_rawImage;
-IplImage* _transformedImage;//_yuvBinsImage[image_width][image_height][3];
+cv::Mat _rawImage;
+cv::Mat _transformedImage;//_yuvBinsImage[image_width][image_height][3];
 double _initialTime;
 double _finalTime;
 
@@ -186,26 +179,26 @@ bool _firstFrame; //when processing the first frame do not write the fps values,
 //MEMBERS THAT "WORK":/
 ///////////////////////
 bool testOpenCv();
-bool readModelHistogram(CvMatND* histogram,const char fileName[]);
-bool readInitialmodel3dPoints(CvMat* points,std::string fileName);
-bool readMotionModelMatrix(CvMat* points, std::string fileName);
+bool readModelHistogram(cv::Mat & histogram,const char fileName[]);
+bool readInitialmodel3dPoints(cv::Mat & points,std::string fileName);
+bool readMotionModelMatrix(cv::Mat & points, std::string fileName);
 bool computeTemplateHistogram(std::string imageFileName,std::string dataFileName); //I checked the output, it seems to work, but it seems as if in the old version the normalization didn't take effect.
-bool computeHistogram(CvMat* uv, IplImage* transformedImage,  CvMatND* innerHistogramMat, float &usedInnerPoints, CvMatND* outerHistogramMat, float &usedOuterPoints);
-bool computeHistogramFromRgbImage(CvMat* uv, IplImage *image,  CvMatND* innerHistogramMat, float &usedInnerPoints, CvMatND* outerHistogramMat, float &usedOuterPoints);
-bool calculateLikelihood(CvMatND* templateHistogramMat, CvMatND* innerHistogramMat, CvMatND* outerHistogramMat, float inside_outside, float &likelihood);
-bool place3dPointsPerspective(CvMat* points, float x, float y, float z);
-int perspective_projection(CvMat* xyz, float fx, float fy, float cx, float cy, CvMat* uv);
-void drawContourPerspectiveYARP(CvMat* model3dPointsMat,float x, float y, float z, yarp::sig::ImageOf<yarp::sig::PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV);
-void drawSampledLinesPerspectiveYARP(CvMat* model3dPointsMat,float x, float y, float z, yarp::sig::ImageOf<yarp::sig::PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV);
-bool evaluateHypothesisPerspective(CvMat* model3dPointsMat, float x, float y, float z, CvMatND* modelHistogramMat, IplImage* transformedImage, float fx, float fy, float u0, float v0, float, float &likelihood);
+bool computeHistogram(cv::Mat & uv, cv::Mat & transformedImage,  cv::Mat & innerHistogramMat, float &usedInnerPoints, cv::Mat & outerHistogramMat, float &usedOuterPoints);
+bool computeHistogramFromRgbImage(cv::Mat & uv, cv::Mat & image,  cv::Mat & innerHistogramMat, float &usedInnerPoints, cv::Mat & outerHistogramMat, float &usedOuterPoints);
+bool calculateLikelihood(cv::Mat & templateHistogramMat, cv::Mat & innerHistogramMat, cv::Mat & outerHistogramMat, float inside_outside, float &likelihood);
+bool place3dPointsPerspective(cv::Mat & points, float x, float y, float z);
+int perspective_projection(cv::Mat & xyz, float fx, float fy, float cx, float cy, cv::Mat & uv);
+void drawContourPerspectiveYARP(cv::Mat & model3dPointsMat,float x, float y, float z, yarp::sig::ImageOf<yarp::sig::PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV);
+void drawSampledLinesPerspectiveYARP(cv::Mat & model3dPointsMat,float x, float y, float z, yarp::sig::ImageOf<yarp::sig::PixelRgb> *image,float _perspectiveFx,float  _perspectiveFy ,float _perspectiveCx,float  _perspectiveCy ,int R, int G, int B, float &meanU, float &meanV);
+bool evaluateHypothesisPerspective(cv::Mat & model3dPointsMat, float x, float y, float z, cv::Mat & modelHistogramMat, cv::Mat & transformedImage, float fx, float fy, float u0, float v0, float, float &likelihood);
 
 //////////////////////////////////////////////
 //MEMBERS THAT SHOULD BE CHANGED AND CHECKED:/
 //////////////////////////////////////////////
-bool evaluateHypothesisPerspectiveFromRgbImage(CvMat* model3dPoints,float x, float y, float z, CvMatND* modelHistogramMat, IplImage *image,  float fx, float fy, float u0, float v0, float inside_outside, float &likelihood);
+bool evaluateHypothesisPerspectiveFromRgbImage(cv::Mat & model3dPoints,float x, float y, float z, cv::Mat & modelHistogramMat, cv::Mat & image,  float fx, float fy, float u0, float v0, float inside_outside, float &likelihood);
 
-bool systematicR(CvMat* inState, CvMat* weights, CvMat* outState);
-bool systematic_resampling(CvMat* oldParticlesState, CvMat* oldParticlesWeights, CvMat* newParticlesState, CvMat* cumWeight);
+bool systematicR(cv::Mat & inState, cv::Mat & weights, cv::Mat & outState);
+bool systematic_resampling(cv::Mat & oldParticlesState, cv::Mat & oldParticlesWeights, cv::Mat & newParticlesState, cv::Mat & cumWeight);
 
 public:
 

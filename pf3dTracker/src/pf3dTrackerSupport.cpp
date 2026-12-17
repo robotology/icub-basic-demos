@@ -38,33 +38,7 @@ void rgbToYuvBin(int &R, int &G, int &B, int &YBin, int &UBin, int &VBin)
         yWarning()<<"something's wrong with V: "<<VBin<<" "<<V<<" R= "<<R<<" G= "<<G<<" B= "<<B;
 }
 
-void rgbToYuvBinImage(IplImage *image,IplImage* transformedImage)
-{
-    int a1,a2,r,g,b, s,t,u;
-    for(a1=0;a1<transformedImage->width;a1++)
-        for(a2=0;a2<transformedImage->height;a2++)
-    {
-        r=(((uchar*)(image->imageData + image->widthStep*a2))[a1*3+0]);
-        g=(((uchar*)(image->imageData + image->widthStep*a2))[a1*3+1]);
-        b=(((uchar*)(image->imageData + image->widthStep*a2))[a1*3+2]);
-        rgbToYuvBin(r,g,b, s,t,u);
-        (((uchar*)(transformedImage->imageData + transformedImage->widthStep*a2))[a1*3+0])=s;
-        (((uchar*)(transformedImage->imageData + transformedImage->widthStep*a2))[a1*3+1])=t;
-        (((uchar*)(transformedImage->imageData + transformedImage->widthStep*a2))[a1*3+2])=u;
-        //yuvBinsImage[a1][a2][0], yuvBinsImage[a1][a2][1], yuvBinsImage[a1][a2][2]);
-    }
-}
 
-void setPixel(int u, int v, int r, int g, int b, IplImage *image)
-{
-    //std::cout<<"u= "<<u<<"  v= "<<v<<std::endl;
-    if(u>-1&&u<image->width && v>-1&&v<image->height)
-    {
-        (((uchar*)(image->imageData + image->widthStep*v))[u*3+0])=r;
-        (((uchar*)(image->imageData + image->widthStep*v))[u*3+1])=g;
-        (((uchar*)(image->imageData + image->widthStep*v))[u*3+2])=b;
-    }
-}      
 
 void fillLut(Lut *lut)
 {
@@ -102,25 +76,6 @@ void rgbToYuvBinMatLut(const cv::Mat& image, cv::Mat& transformedImage, Lut *lut
 
 }
 
-void rgbToYuvBinImageLut(IplImage *image,IplImage *transformedImage, Lut *lut)
-{
-    int a1,a2,r,g,b;
-    int index;
-
-    for(a1=0;a1<image->width;a1++)
-        for(a2=0;a2<image->height;a2++)
-        {
-            r=(((uchar*)(image->imageData + image->widthStep*a2))[a1*3+0]);
-            g=(((uchar*)(image->imageData + image->widthStep*a2))[a1*3+1]);
-            b=(((uchar*)(image->imageData + image->widthStep*a2))[a1*3+2]);
-            index=r*65536+g*256+b;
-            (((uchar*)(transformedImage->imageData + transformedImage->widthStep*a2))[a1*3+0])=lut[index].y;
-            (((uchar*)(transformedImage->imageData + transformedImage->widthStep*a2))[a1*3+1])=lut[index].u;
-            (((uchar*)(transformedImage->imageData + transformedImage->widthStep*a2))[a1*3+2])=lut[index].v;
-            //rgbToYuvBin(r,g,b, yuvBinsImage[a1][a2][0], yuvBinsImage[a1][a2][1], yuvBinsImage[a1][a2][2]);
-        }
-
-}
 
 void rgbToYuvBinLut(int &R, int &G, int &B, int &YBin, int &UBin, int &VBin, Lut *lut)
 {
